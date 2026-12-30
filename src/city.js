@@ -15,14 +15,30 @@ function addSurface(pos, mesh, shader, order, texture)
 }
 
 /** A tile of many instances, skipped by its own sphere when out of view or too far to see */
-class InstancedTile extends InstancedMesh3D
+// draws many tiles as one engine object: the city has thousands of them, and the engine's own work for each object,
+// every frame and in view or not, took longer than drawing the ones in view
+class TileSet extends EngineObject3D
 {
-    constructor(mesh, count, shader, order, center, reach, maxDistance)
+    constructor(shader, order)
     {
-        super(mesh, count);
+        super();
         this.shader = shader;
         this.emissive = 1;
         this.renderOrder = order;
+        this.radius = Infinity;
+        this.tiles = [];
+    }
+
+    render3D() { for (const tile of this.tiles) tile.render3D(); }
+}
+
+const smallestAngle = .0012; // about one pixel
+class InstancedTile extends InstancedMesh3D
+{
+    constructor(mesh, count, center, reach, maxDistance)
+    {
+        super(mesh, count);
+        engineObjects.pop(); // its TileSet draws it, not the engine
         this.radius = Infinity; // culled here instead, the engine's sphere is around the world's middle
         this.center = center;
         this.reach = reach;
@@ -35,6 +51,15 @@ class InstancedTile extends InstancedMesh3D
         this.drawn = this.maxDistance + this.reach > c.distance(render3D.camera.pos) &&
             render3DSphereVisible(c.x, c.y, c.z, this.reach);
         if (!this.drawn) return;
+        if (this.sizes)
+        {
+            // biggest first, down to the ones too small to see, whose roofs are in the photo on the ground anyway
+            const smallest = max(0, c.distance(render3D.camera.pos) - this.reach)*smallestAngle;
+            let a = 0, b = this.maxCount;
+            while (a < b) { const mid = a + b >> 1; this.sizes[mid] > smallest ? a = mid + 1 : b = mid; }
+            this.count = a;
+            if (!a) return this.drawn = false;
+        }
         if (this.meshNear) this.mesh = c.distance(render3D.camera.pos) < 700 ? this.meshNear : treeMesh;
         super.render3D();
     }
@@ -57,16 +82,23 @@ const buildingMesh = (()=>
     return new Mesh().setVertexData(floats, new Uint16Array(indices));
 })();
 
+let buildingTiles, treeTiles;
 function buildBuildings(data, maxDistance=1e9)
 {
+    buildingTiles ||= new TileSet(buildingShader, 2);
     let i = 0;
     for (const [tx, ty, count] of data.tiles)
     {
         const size = data.tile, center = vec3((tx + .5)*size, 60, -(ty + .5)*size);
-        const set = new InstancedTile(buildingMesh, count, buildingShader, 2, center, size*.75, maxDistance);
+        const set = new InstancedTile(buildingMesh, count, center, size*.75, maxDistance);
         const m = set.matrixData, info = set.dataValues = new Float32Array(count*4);
-        for (let j = 0; j < count; ++j, ++i)
+        const size1 = (n)=> max(data.height[n], min(data.hw[n], data.hh[n])*2);
+        const order = Array.from({length: count}, (_, j)=> i + j).sort((a, b)=> size1(b) - size1(a));
+        set.sizes = Float32Array.from(order, size1);
+        const first = i;
+        for (let j = 0; j < count; ++j)
         {
+            i = order[j];
             const k = j*16, a = data.angle[i], c = cos(a), s = sin(a), hw = data.hw[i], hh = data.hh[i];
             m[k] = c*hw;  m[k+1] = 0; m[k+2] = -s*hw; m[k+3] = 0;
             m[k+4] = 0;   m[k+5] = 1; m[k+6] = 0;     m[k+7] = 0;
@@ -79,8 +111,10 @@ function buildBuildings(data, maxDistance=1e9)
             info[j*4+3] = top;
             solidBox(data.x[i], -data.y[i], hw, hh, c, -s, top);
         }
+        i = first + count;
         set.markDataDirty(0, count);
         cityObjects.buildings.push(set);
+        buildingTiles.tiles.push(set);
     }
 }
 const fract = (x)=> x - floor(x);
@@ -116,6 +150,7 @@ const treeMeshNear = (()=>
 
 function buildTrees(data, maxDistance)
 {
+    treeTiles ||= new TileSet(treeShader, 3);
     // sorted into smaller tiles than the file's, so only the nearest few need the detailed tree
     const size = 400, tiles = new Map;
     for (let i = 0; i < data.x.length; ++i)
@@ -127,7 +162,7 @@ function buildTrees(data, maxDistance)
     {
         const [tx, ty] = key.split(',').map(Number), count = list.length;
         const center = vec3((tx + .5)*size, 60, -(ty + .5)*size);
-        const set = new InstancedTile(treeMesh, count, treeShader, 3, center, size*.9, maxDistance);
+        const set = new InstancedTile(treeMesh, count, center, size*.9, maxDistance);
         set.meshNear = treeMeshNear;
         const m = set.matrixData;
         for (let j = 0; j < count; ++j)
@@ -139,6 +174,7 @@ function buildTrees(data, maxDistance)
             m[k+12] = data.x[i]; m[k+13] = data.ground[i] + r*.72; m[k+14] = -data.y[i];
         }
         cityObjects.trees.push(set);
+        treeTiles.tiles.push(set);
     }
 }
 

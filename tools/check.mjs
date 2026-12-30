@@ -1,12 +1,13 @@
 // Opens the page in Chrome, visits set viewpoints, and saves screenshots and frame times to shots/
-//   node tools/check.mjs [--soak] [--fly] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--time]
+//   node tools/check.mjs [--soak] [--fly] [--hands] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--time]
 // --soak steers at random for half an hour of flight and reports any time spent inside something solid
+// --hands flies with real mouse and key events
 // --fly times a flight through downtown and up over the city
 // --window uses a visible 1920x1080 window, needed for true frame rates; without it Chrome runs hidden
-import {createServer} from 'node:http';
-import {readFile, mkdir, writeFile, rm} from 'node:fs/promises';
+import {serve} from './serve.mjs';
+import {mkdir, writeFile, rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
-import {join, extname, resolve} from 'node:path';
+import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
 const args = process.argv.slice(2), has = (n)=> args.includes('--' + n);
@@ -30,19 +31,7 @@ const allViews = {
 };
 const views = arg('views') ? arg('views').split(',') : Object.keys(allViews);
 
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp'};
-const server = createServer(async (request, response)=>
-{
-    const path = join(root, decodeURIComponent(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
-    try
-    {
-        const body = await readFile(path);
-        response.writeHead(200, {'content-type': types[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store'});
-        response.end(body);
-    }
-    catch { response.writeHead(404).end(); }
-});
-await new Promise(done=> server.listen(0, '127.0.0.1', done));
+const server = await serve();
 
 const browser = spawn(chrome, ['--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check',
     '--mute-audio', '--force_high_performance_gpu', '--window-size=1936,1167', '--window-position=0,0', '--disable-features=CalculateNativeWinOcclusion',
@@ -92,7 +81,7 @@ try
     }
     report.load = await run('austin.loadTimes');
     report.gpu = await run(`(()=> { const e = glContext.getExtension('WEBGL_debug_renderer_info'); return glContext.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : glContext.RENDERER); })()`);
-    await run(`document.getElementById('intro').style.display = 'none'`);
+    if (!has('hands')) await run(`document.getElementById('intro').style.display = 'none'`);
     if (has('soak')) report.soak = await run(`(()=>
     {
         // every update is the real one, only the steering is made up
@@ -127,6 +116,24 @@ try
         steerInput = real;
         return result;
     })()`);
+    if (has('hands'))
+    {
+        const mouse = (type, x, y, more={})=> send('Input.dispatchMouseEvent', {type, x, y, ...more});
+        const key = (type, code, k, n)=> send('Input.dispatchKeyEvent', {type, code, key: k, windowsVirtualKeyCode: n});
+        const state = async ()=> JSON.parse(await run(`JSON.stringify({x: flyer.pos.x|0, y: flyer.pos.y|0, z: flyer.pos.z|0, yaw: +flyer.yaw.toFixed(2), pitch: +flyer.pitch.toFixed(2), speed: flyer.speed|0, intro: document.getElementById('intro').className})`));
+        const shot = async (name)=> writeFile(join(root, 'shots', name + '.jpg'), Buffer.from((await send('Page.captureScreenshot', {format: 'jpeg', quality: 88})).result.data, 'base64'));
+        await mkdir(join(root, 'shots'), {recursive: true});
+        const hands = report.hands = {};
+        hands.start = await state(); await shot('hands_intro');
+        await sleep(1500); hands.drifting = await state();
+        await mouse('mouseMoved', 960, 540); await mouse('mouseMoved', 1500, 540); await sleep(1500); hands.mouseRight = await state(); await shot('hands_turn');
+        await mouse('mouseMoved', 960, 150); await sleep(1500); hands.mouseUp = await state();
+        await mouse('mouseMoved', 960, 540); await sleep(800);
+        await mouse('mousePressed', 960, 540, {button: 'left', buttons: 1, clickCount: 1}); await sleep(1500); hands.boost = await state();
+        await mouse('mouseReleased', 960, 540, {button: 'left', clickCount: 1});
+        await key('rawKeyDown', 'ShiftLeft', 'Shift', 16); await sleep(2500); hands.brake = await state(); await key('keyUp', 'ShiftLeft', 'Shift', 16);
+        await key('rawKeyDown', 'KeyA', 'a', 65); await sleep(1500); hands.keyA = await state(); await key('keyUp', 'KeyA', 'a', 65);
+    }
     if (has('fly'))
     {
         // a smooth path through the viewpoints, on the clock, whatever the frame rate
@@ -150,7 +157,7 @@ try
             requestAnimationFrame(step);
         })`);
     }
-    for (const view of has('soak') || has('fly') ? [] : views)
+    for (const view of has('soak') || has('fly') || has('hands') ? [] : views)
     {
         await run(`austin.view(${allViews[view]})`);
         await sleep(view == views[0] ? 2500 : 500);
