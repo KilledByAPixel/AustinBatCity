@@ -1,6 +1,7 @@
 // Opens the page in Chrome, visits set viewpoints, and saves screenshots and frame times to shots/
-//   node tools/check.mjs [--soak] [--fly] [--hands] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--time]
-// --soak steers at random for half an hour of flight and reports any time spent inside something solid
+//   node tools/check.mjs [--soak] [--fly] [--hands] [--flicker] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--size 2560x1440] [--time]
+// --soak steers at random for half an hour of flight and reports anything but smooth flying above the ground
+// --flicker counts the pixels where two surfaces fight over which is in front
 // --hands flies with real mouse and key events
 // --fly times a flight through downtown and up over the city
 // --window uses a visible 1920x1080 window, needed for true frame rates; without it Chrome runs hidden
@@ -19,6 +20,8 @@ const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 // x, height, z, yaw, pitch
 const allViews = {
     start:    [-250, 95, 2350, .12, 0],
+    roofs:    [-73, 95, 2011, -.81, 0],
+    street:   [-420, 170, 1250, -.5, -.6],
     bridge:   [-560, 26, 1760, -.42, .02],
     under:    [-330, 4, 1520, 1.45, .04],
     congress: [-395, 22, 1230, -.31, .02],
@@ -29,6 +32,7 @@ const allViews = {
     campus:   [420, 150, -500, .4, -.12],
     west:     [2500, 400, -1500, 1.35, -.12],
 };
+const size = arg('size', '1920x1080').split('x').map(Number);
 const views = arg('views') ? arg('views').split(',') : Object.keys(allViews);
 
 const server = await serve();
@@ -70,7 +74,7 @@ try
 {
     await mkdir(out, {recursive: true});
     await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
-    await send('Emulation.setDeviceMetricsOverride', {width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false});
+    await send('Emulation.setDeviceMetricsOverride', {width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false});
     await send('Page.navigate', {url: `http://127.0.0.1:${server.address().port}/?${arg('query', '')}`});
     const begin = Date.now();
     while (!await run('!!window.austin?.ready').catch(()=> false))
@@ -85,54 +89,94 @@ try
     if (has('soak')) report.soak = await run(`(()=>
     {
         // every update is the real one, only the steering is made up
-        const random = new RandomGenerator(5), f = flyer, real = steerInput, result = {inside: 0, deepest: 0, low: 0, bad: 0, under: 0, stuck: 0, steps: 0, where: []};
+        const random = new RandomGenerator(5), f = flyer, real = steerInput, result = {steps: 0, broken: 0, underground: 0, jolts: 0};
         let steer = vec2();
         steerInput = ()=> steer;
         for (let run = 0; run < 60; ++run)
         {
-            Object.assign(f, {pos: vec3(random.float(-1500, 500), random.float(20, 160), random.float(-300, 1900)), yaw: random.float(6.28), pitch: 0, roll: 0, speed: 40});
-            if (roofHeight(f.pos.x, f.pos.z) > f.pos.y - 10) f.pos.y = roofHeight(f.pos.x, f.pos.z) + 20;
-            let last = f.pos.copy(), held = 0;
+            Object.assign(f, {pos: vec3(random.float(-1500, 500), random.float(5, 160), random.float(-300, 1900)), yaw: random.float(6.28), pitch: 0, roll: 0, speed: 40, gliding: true});
+            let last = f.pos.copy(), lastMove;
             for (let i = 0; i < 1800; ++i)
             {
                 if (i % 50 == 0) steer = vec2(random.float(-1, 1), random.float(-.7, .45)).scale(random.float());
                 updateFlight(1/60);
                 ++result.steps;
-                const p = f.pos, deep = roofHeight(p.x, p.z) - p.y, b = congressBridge;
-                if (!(p.x + p.y + p.z + f.yaw + f.speed > -1e9)) ++result.bad;
-                if (deep > 0) { ++result.inside; if (deep > result.deepest) result.deepest = deep, result.where = [run, i, p.x|0, p.y|0, p.z|0]; }
-                if (p.y < groundHeight(p.x, p.z) + 1) ++result.low;
-                if (hypot(p.x - b.x, p.z + b.y) < 20 && p.y < 8) ++result.under;
-                if (i % 120 == 119) { if (p.distance(last) < 12) { ++result.stuck; result.longestStuck = max(result.longestStuck|0, held += 2); } else held = 0; last = p.copy(); }
+                const p = f.pos, move = p.subtract(last);
+                if (!(p.x + p.y + p.z + f.yaw + f.speed > -1e9)) ++result.broken;
+                if (p.y < groundHeight(p.x, p.z) + .9) ++result.underground;
+                if (i > 60 && move.distance(lastMove) > .12) ++result.jolts; // sideways or up, all at once
+                last = p.copy(), lastMove = move;
             }
         }
-        // straight at the middle of the bridge from the water: it must come out the other side below the deck
-        Object.assign(f, {pos: vec3(-330, 4, 1520), yaw: 1.26, pitch: 0, roll: 0, speed: 30}); steer = vec2();
-        const b = congressBridge, side = ()=> (f.pos.x - b.x)*cos(b.rot) + (-f.pos.z - b.y)*sin(b.rot);
-        result.bridge = [b.x|0, -b.y|0, +b.rot.toFixed(2)];
-        result.bridgeRun = {before: side()|0, highest: 0};
-        for (let i = 0; i < 480; ++i) { updateFlight(1/60); if (abs(side()) < 13) result.bridgeRun.highest = max(result.bridgeRun.highest, +f.pos.y.toFixed(1)); }
-        result.bridgeRun.after = side()|0;
         steerInput = real;
         return result;
     })()`);
+    if (has('flicker'))
+    {
+        // the same picture with the depth buffer starting a little further out each time: the only thing that can change
+        // is which of two surfaces in the same place is in front, and those flicker in flight
+        report.flicker = {};
+        for (const [name, v] of Object.entries({roofs: [-420, 170, 1250, -.5, -.6], congress: [-330, 190, 1500, -.31, -.28], downtown: [-900, 260, 1700, -.7, -.2], far: [-1800, 420, 3600, -.45, -.14], capitol: [-75, 160, 900, -.31, -.12], west: [2500, 400, -1500, 1.35, -.12]}))
+        {
+            const [count, picture] = await run(`(async ()=>
+            {
+                setPaused(true);
+                const w = 960, h = 540, c = new OffscreenCanvas(w, h), x = c.getContext('2d', {willReadFrequently: true}), shots = [];
+                austin.view(${v}); flyer.speed = 0; await new Promise(r=> setTimeout(r, 1500));
+                for (let i = 0; i < 6; ++i)
+                {
+nearScale = 1 + i*.031;
+                    await new Promise(r=> requestAnimationFrame(()=> requestAnimationFrame(r)));
+                    // one pixel in two, unfiltered
+                    x.imageSmoothingEnabled = false;
+                    x.drawImage(await createImageBitmap(await new Promise(r=> glCanvas.toBlob(r))), 0, 0, w, h);
+                    shots.push(x.getImageData(0, 0, w, h).data);
+                }
+                let bad = 0;
+                for (let k = 0; k < w*h*4; k += 4)
+                {
+                    let low = 999, high = 0;
+                    for (const s of shots) { const g = s[k] + s[k+1] + s[k+2]; low = min(low, g); high = max(high, g); }
+                    if (high - low > 60) ++bad, shots[0].set([255, 0, 255], k);
+                }
+                x.putImageData(new ImageData(shots[0], w, h), 0, 0);
+                const data = new Uint8Array(await (await c.convertToBlob({type: 'image/jpeg', quality: .9})).arrayBuffer());
+                let text = ''; for (const b of data) text += String.fromCharCode(b);
+                nearScale = 1;
+                return [bad, btoa(text)];
+            })()`);
+            report.flicker[name] = count;
+            await mkdir(out, {recursive: true}); await writeFile(join(out, 'flicker_' + name + '.jpg'), Buffer.from(picture, 'base64'));
+        }
+    }
     if (has('hands'))
     {
         const mouse = (type, x, y, more={})=> send('Input.dispatchMouseEvent', {type, x, y, ...more});
         const key = (type, code, k, n)=> send('Input.dispatchKeyEvent', {type, code, key: k, windowsVirtualKeyCode: n});
-        const state = async ()=> JSON.parse(await run(`JSON.stringify({x: flyer.pos.x|0, y: flyer.pos.y|0, z: flyer.pos.z|0, yaw: +flyer.yaw.toFixed(2), pitch: +flyer.pitch.toFixed(2), speed: flyer.speed|0, intro: document.getElementById('intro').className})`));
+        const state = async ()=> JSON.parse(await run(`JSON.stringify({x: flyer.pos.x|0, y: flyer.pos.y|0, z: flyer.pos.z|0, yaw: +flyer.yaw.toFixed(2), pitch: +flyer.pitch.toFixed(2), speed: flyer.speed|0, gliding: flyer.gliding, intro: document.getElementById('intro').className})`));
         const shot = async (name)=> writeFile(join(root, 'shots', name + '.jpg'), Buffer.from((await send('Page.captureScreenshot', {format: 'jpeg', quality: 88})).result.data, 'base64'));
         await mkdir(join(root, 'shots'), {recursive: true});
         const hands = report.hands = {};
         hands.start = await state(); await shot('hands_intro');
         await sleep(1500); hands.drifting = await state();
-        await mouse('mouseMoved', 960, 540); await mouse('mouseMoved', 1500, 540); await sleep(1500); hands.mouseRight = await state(); await shot('hands_turn');
-        await mouse('mouseMoved', 960, 150); await sleep(1500); hands.mouseUp = await state();
+        const click = async (x, y)=> { await mouse('mousePressed', x, y, {button: 'left', buttons: 1, clickCount: 1}); await sleep(80); await mouse('mouseReleased', x, y, {button: 'left', clickCount: 1}); };
+        const hold = async (code, k, n, time)=> { await key('rawKeyDown', code, k, n); await sleep(time); const s = await state(); await key('keyUp', code, k, n); return s; };
+        await mouse('mouseMoved', 960, 540); await sleep(200); await mouse('mouseMoved', 1500, 540); await sleep(1500); hands.mouseRight = await state(); await shot('hands_turn');
         await mouse('mouseMoved', 960, 540); await sleep(800);
-        await mouse('mousePressed', 960, 540, {button: 'left', buttons: 1, clickCount: 1}); await sleep(1500); hands.boost = await state();
-        await mouse('mouseReleased', 960, 540, {button: 'left', clickCount: 1});
-        await key('rawKeyDown', 'ShiftLeft', 'Shift', 16); await sleep(2500); hands.brake = await state(); await key('keyUp', 'ShiftLeft', 'Shift', 16);
-        await key('rawKeyDown', 'KeyA', 'a', 65); await sleep(1500); hands.keyA = await state(); await key('keyUp', 'KeyA', 'a', 65);
+        hands.shift = await hold('ShiftLeft', 'Shift', 16, 1500);
+        await click(960, 540); await sleep(900); hands.clickStops = await state();
+        await mouse('mouseMoved', 200, 900); await sleep(900); hands.mouseLeavesItAlone = await state(); await shot('hands_direct');
+        await mouse('mousePressed', 900, 500, {button: 'left', buttons: 1, clickCount: 1});
+        for (let i = 1; i <= 10; ++i) { await mouse('mouseMoved', 900 + i*30, 500 + i*8, {button: 'left', buttons: 1}); await sleep(30); }
+        await sleep(100); await mouse('mouseReleased', 1200, 580, {button: 'left', clickCount: 1}); await sleep(200); hands.dragLooks = await state();
+        hands.keyW = await hold('KeyW', 'w', 87, 1000); await sleep(800); hands.letGo = await state(); await sleep(400); hands.stays = await state();
+        hands.keyD = await hold('KeyD', 'd', 68, 700); hands.keyE = await hold('KeyE', 'e', 69, 700); await sleep(700);
+        await mouse('mouseWheel', 960, 540, {deltaX: 0, deltaY: -120}); await sleep(600); hands.wheel = await state();
+        const box = JSON.parse(await run(`JSON.stringify((r=> [r.x, r.y, r.width, r.height])(document.querySelector('#day input').getBoundingClientRect()))`));
+        await mouse('mouseMoved', box[0] + 5, box[1] + box[3]/2); await click(box[0] + box[2]*.77, box[1] + box[3]/2); await sleep(400);
+        hands.slider = {...await state(), t: await run(`document.querySelector('#day input').value`)}; await shot('hands_dusk');
+        await key('rawKeyDown', 'Space', ' ', 32); await sleep(60); await key('keyUp', 'Space', ' ', 32); await sleep(1500); hands.spaceGlides = await state();
+        for (const k in hands) hands[k] = Object.entries(hands[k]).map(([k, v])=> k + ' ' + v).join(', ');
     }
     if (has('fly'))
     {
@@ -157,7 +201,7 @@ try
             requestAnimationFrame(step);
         })`);
     }
-    for (const view of has('soak') || has('fly') || has('hands') ? [] : views)
+    for (const view of has('soak') || has('fly') || has('hands') || has('flicker') ? [] : views)
     {
         await run(`austin.view(${allViews[view]})`);
         await sleep(view == views[0] ? 2500 : 500);

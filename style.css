@@ -13,3 +13,12 @@ canvas { cursor: crosshair; }
 
 footer { position: fixed; left: 12px; bottom: 9px; z-index: 10; font-size: 12px; opacity: .8; text-shadow: 0 1px 3px #0009; }
 footer a { color: inherit; }
+
+#help { position: fixed; inset: auto 0 52px; z-index: 10; margin: 0 1em; text-align: center; font-size: 17px; opacity: 0;
+    pointer-events: none; transition: opacity .8s; text-shadow: 0 1px 6px #000b; }
+#help.show { opacity: 1; }
+
+#day { position: fixed; right: 16px; bottom: 7px; z-index: 11; display: flex; align-items: center; gap: 9px;
+    font-size: 13px; opacity: .8; transition: opacity .2s; text-shadow: 0 1px 3px #0009; }
+#day:hover, #day:focus-within { opacity: 1; }
+#day input { width: 190px; height: 22px; margin: 0; accent-color: #ffb45e; cursor: pointer; }

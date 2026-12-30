@@ -26,13 +26,27 @@ class TileSet extends EngineObject3D
         this.emissive = 1;
         this.renderOrder = order;
         this.radius = Infinity;
-        this.tiles = [];
+        this.groups = [];
     }
 
-    render3D() { for (const tile of this.tiles) tile.render3D(); }
+    // each group has the same things twice: in small tiles, and all in one for when it is further away than far,
+    // as what takes the time is how many separate draws there are and not how much is in them
+    addGroup(whole, tiles, far) { this.groups.push({whole, tiles, far}); }
+
+    render3D()
+    {
+        const from = shadowDrawing ? shadowDrawing.center : render3D.camera.pos;
+        for (const {whole, tiles, far} of this.groups)
+        {
+            const c = whole.center;
+            if (!render3DSphereVisible(c.x, c.y, c.z, whole.reach)) continue;
+            if (hypot(c.x - from.x, c.y - from.y, c.z - from.z) - whole.reach > far) whole.render3D();
+            else for (const tile of tiles) tile.render3D();
+        }
+    }
 }
 
-const smallestAngle = .0012; // about one pixel
+const smallestAngle = .0016; // under two pixels
 class InstancedTile extends InstancedMesh3D
 {
     constructor(mesh, count, center, reach, maxDistance)
@@ -47,20 +61,19 @@ class InstancedTile extends InstancedMesh3D
 
     render3D()
     {
-        const c = this.center;
-        this.drawn = this.maxDistance + this.reach > c.distance(render3D.camera.pos) &&
-            render3DSphereVisible(c.x, c.y, c.z, this.reach);
-        if (!this.drawn) return;
+        const c = this.center, map = shadowDrawing, far = c.distance(map ? map.center : render3D.camera.pos);
+        const reachable = (map && this.meshNear ? map.trees : this.maxDistance) + this.reach > far;
+        if (!(this.drawn = reachable && render3DSphereVisible(c.x, c.y, c.z, this.reach))) return;
         if (this.sizes)
         {
             // biggest first, down to the ones too small to see, whose roofs are in the photo on the ground anyway
-            const smallest = max(0, c.distance(render3D.camera.pos) - this.reach)*smallestAngle;
+            const smallest = map ? map.smallest : max(0, far - this.reach)*smallestAngle;
             let a = 0, b = this.maxCount;
             while (a < b) { const mid = a + b >> 1; this.sizes[mid] > smallest ? a = mid + 1 : b = mid; }
             this.count = a;
             if (!a) return this.drawn = false;
         }
-        if (this.meshNear) this.mesh = c.distance(render3D.camera.pos) < 700 ? this.meshNear : treeMesh;
+        if (this.meshNear) this.mesh = map != shadowMaps[1] && far < treesNear ? this.meshNear : treeMesh;
         super.render3D();
     }
 }
@@ -83,39 +96,51 @@ const buildingMesh = (()=>
 })();
 
 let buildingTiles, treeTiles;
-function buildBuildings(data, maxDistance=1e9)
+function buildBuildings(data)
 {
     buildingTiles ||= new TileSet(buildingShader, 2);
+    const size = data.tile, wide = 3, far = 4000, groups = new Map;
+    const sizeOf = (n)=> max(data.height[n], min(data.hw[n], data.hh[n])*2);
     let i = 0;
     for (const [tx, ty, count] of data.tiles)
     {
-        const size = data.tile, center = vec3((tx + .5)*size, 60, -(ty + .5)*size);
-        const set = new InstancedTile(buildingMesh, count, center, size*.75, maxDistance);
-        const m = set.matrixData, info = set.dataValues = new Float32Array(count*4);
-        const size1 = (n)=> max(data.height[n], min(data.hw[n], data.hh[n])*2);
-        const order = Array.from({length: count}, (_, j)=> i + j).sort((a, b)=> size1(b) - size1(a));
-        set.sizes = Float32Array.from(order, size1);
-        const first = i;
-        for (let j = 0; j < count; ++j)
-        {
-            i = order[j];
-            const k = j*16, a = data.angle[i], c = cos(a), s = sin(a), hw = data.hw[i], hh = data.hh[i];
-            m[k] = c*hw;  m[k+1] = 0; m[k+2] = -s*hw; m[k+3] = 0;
-            m[k+4] = 0;   m[k+5] = 1; m[k+6] = 0;     m[k+7] = 0;
-            m[k+8] = s*hh; m[k+9] = 0; m[k+10] = c*hh; m[k+11] = 0;
-            m[k+12] = data.x[i]; m[k+13] = 0; m[k+14] = -data.y[i]; m[k+15] = 1;
-            const top = data.ground[i] + data.height[i];
-            info[j*4] = fract(data.x[i]*.7131 + data.y[i]*.3917); // a random number of its own, from its place
-            info[j*4+1] = data.kind[i];
-            info[j*4+2] = data.ground[i];
-            info[j*4+3] = top;
-            solidBox(data.x[i], -data.y[i], hw, hh, c, -s, top);
-        }
-        i = first + count;
-        set.markDataDirty(0, count);
-        cityObjects.buildings.push(set);
-        buildingTiles.tiles.push(set);
+        const key = floor(tx/wide) + ',' + floor(ty/wide), list = Array.from({length: count}, (_, j)=> i + j);
+        i += count;
+        groups.has(key) || groups.set(key, {all: [], tiles: []});
+        groups.get(key).all.push(...list);
+        groups.get(key).tiles.push(buildingTile(data, list, sizeOf, vec3((tx + .5)*size, 60, -(ty + .5)*size), size*.75));
     }
+    for (const [key, {all, tiles}] of groups)
+    {
+        const [gx, gy] = key.split(',').map(Number), center = vec3((gx + .5)*size*wide, 60, -(gy + .5)*size*wide);
+        const seen = all.filter(n=> sizeOf(n) > far*smallestAngle);
+        seen.length && buildingTiles.addGroup(buildingTile(data, seen, sizeOf, center, size*wide*.75), tiles, far);
+        cityObjects.buildings.push(...tiles);
+    }
+    for (let n = 0; n < data.x.length; ++n)
+        solidBox(data.x[n], -data.y[n], data.hw[n], data.hh[n], cos(data.angle[n]), -sin(data.angle[n]), data.ground[n] + data.height[n]);
+}
+
+function buildingTile(data, list, sizeOf, center, reach)
+{
+    const count = list.length, set = new InstancedTile(buildingMesh, count, center, reach, 1e9);
+    list.sort((a, b)=> sizeOf(b) - sizeOf(a));
+    set.sizes = Float32Array.from(list, sizeOf);
+    const m = set.matrixData, info = set.dataValues = new Float32Array(count*4);
+    for (let j = 0; j < count; ++j)
+    {
+        const i = list[j], k = j*16, a = data.angle[i], c = cos(a), s = sin(a), hw = data.hw[i], hh = data.hh[i];
+        m[k] = c*hw;  m[k+1] = 0; m[k+2] = -s*hw; m[k+3] = 0;
+        m[k+4] = 0;   m[k+5] = 1; m[k+6] = 0;     m[k+7] = 0;
+        m[k+8] = s*hh; m[k+9] = 0; m[k+10] = c*hh; m[k+11] = 0;
+        m[k+12] = data.x[i]; m[k+13] = 0; m[k+14] = -data.y[i]; m[k+15] = 1;
+        info[j*4] = fract(data.x[i]*.7131 + data.y[i]*.3917); // a random number of its own, from its place
+        info[j*4+1] = data.kind[i];
+        info[j*4+2] = data.ground[i];
+        info[j*4+3] = data.ground[i] + data.height[i];
+    }
+    set.markDataDirty(0, count);
+    return set;
 }
 const fract = (x)=> x - floor(x);
 
@@ -151,31 +176,42 @@ const treeMeshNear = (()=>
 function buildTrees(data, maxDistance)
 {
     treeTiles ||= new TileSet(treeShader, 3);
-    // sorted into smaller tiles than the file's, so only the nearest few need the detailed tree
-    const size = 400, tiles = new Map;
+    // small tiles, so only the nearest few need the detailed tree, in groups of five by five
+    const size = 400, wide = 5, groups = new Map;
     for (let i = 0; i < data.x.length; ++i)
     {
-        const key = floor(data.x[i]/size) + ',' + floor(data.y[i]/size);
-        tiles.has(key) ? tiles.get(key).push(i) : tiles.set(key, [i]);
+        const tx = floor(data.x[i]/size), ty = floor(data.y[i]/size), key = floor(tx/wide) + ',' + floor(ty/wide), small = tx + ',' + ty;
+        groups.has(key) || groups.set(key, new Map);
+        const tiles = groups.get(key);
+        tiles.has(small) ? tiles.get(small).push(i) : tiles.set(small, [i]);
     }
-    for (const [key, list] of tiles)
+    const tile = (key, list, size)=>
     {
-        const [tx, ty] = key.split(',').map(Number), count = list.length;
-        const center = vec3((tx + .5)*size, 60, -(ty + .5)*size);
-        const set = new InstancedTile(treeMesh, count, center, size*.9, maxDistance);
-        set.meshNear = treeMeshNear;
-        const m = set.matrixData;
-        for (let j = 0; j < count; ++j)
-        {
-            const i = list[j], k = j*16, r = data.size[i], a = i*2.4, c = cos(a)*r, s = sin(a)*r;
-            m[k] = c;   m[k+1] = 0;      m[k+2] = -s;
-            m[k+4] = 0; m[k+5] = r*.86;  m[k+6] = 0;
-            m[k+8] = s; m[k+9] = 0;      m[k+10] = c;
-            m[k+12] = data.x[i]; m[k+13] = data.ground[i] + r*.72; m[k+14] = -data.y[i];
-        }
-        cityObjects.trees.push(set);
-        treeTiles.tiles.push(set);
+        const [tx, ty] = key.split(',').map(Number);
+        return treeTile(data, list, vec3((tx + .5)*size, 60, -(ty + .5)*size), size*.75 + 60, maxDistance);
+    };
+    for (const [key, small] of groups)
+    {
+        const tiles = [...small].map(([key, list])=> tile(key, list, size));
+        treeTiles.addGroup(tile(key, [...small.values()].flat(), size*wide), tiles, treesNear);
+        cityObjects.trees.push(...tiles);
     }
+}
+
+const treesNear = 700; // closer than this they are the detailed ones
+function treeTile(data, list, center, reach, maxDistance)
+{
+    const count = list.length, set = new InstancedTile(treeMesh, count, center, reach, maxDistance), m = set.matrixData;
+    set.meshNear = treeMeshNear;
+    for (let j = 0; j < count; ++j)
+    {
+        const i = list[j], k = j*16, r = data.size[i], a = i*2.4, c = cos(a)*r, s = sin(a)*r;
+        m[k] = c;   m[k+1] = 0;      m[k+2] = -s;
+        m[k+4] = 0; m[k+5] = r*.86;  m[k+6] = 0;
+        m[k+8] = s; m[k+9] = 0;      m[k+10] = c;
+        m[k+12] = data.x[i]; m[k+13] = data.ground[i] + r*.72; m[k+14] = -data.y[i];
+    }
+    return set;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -188,6 +224,19 @@ function buildDowntown(data)
     for (let i = 0, k = 0; i < data.run.length; ++i)
         for (let j = data.run[i], c = (anchor(data.x[k/4]) | anchor(-data.y[k/4]) << 16) >>> 0; j--; k += 4)
             corner[k/4] = c, info[k] = data.rnd[i], info[k+1] = data.kind[i], info[k+2] = data.ground[i], info[k+3] = data.top[i];
+
+    // the top of the wall above each point, which on a building's lower wings is not the building's own top;
+    // walls end in a parapet a little higher than the roof
+    const parapet = 1.1, columns = new Map;
+    const column = (v)=> `${info[v*4]},${round(data.x[v]*10)},${round(data.y[v]*10)}`;
+    for (let v = 0; v < count; ++v)
+        if (info[v*4+1] < 4) { const key = column(v); columns.set(key, max(columns.get(key) ?? -1e9, data.z[v])); }
+    const pulls = new Float32Array(count);
+    for (let v = 0; v < count; ++v)
+    {
+        pulls[v] = fract(info[v*4]*131.7 + info[v*4+3]*.317)*.0002;
+        if (info[v*4+1] > 0 && info[v*4+1] < 4) info[v*4+3] = min(info[v*4+3], columns.get(column(v)) - parapet);
+    }
 
     // every triangle goes to the block of its first point
     const blockSize = 500, blocks = new Map;
@@ -205,17 +254,39 @@ function buildDowntown(data)
     for (let i = 0; i < t.length; i += 3)
         add(t[i], t[i+1], t[i+2]);
 
-    const place = new Int32Array(count);
+    // tops of buildings lie in the tops of the trim around them, and some parts of buildings in one another, so each
+    // building gets a pull of its own, its trim's sides a little more and the trim's tops less; see makeShader
+    const pullClass = (a, b, c)=>
+    {
+        const ux = data.x[b] - data.x[a], uy = data.y[b] - data.y[a], uz = data.z[b] - data.z[a];
+        const vx = data.x[c] - data.x[a], vy = data.y[c] - data.y[a], vz = data.z[c] - data.z[a];
+        const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx, flat = abs(nz) > .99*hypot(nx, ny, nz);
+        return info[a*4+1] == 4 ? flat ? 2 : 1 : 0;
+    };
+    const pull = (v, kind)=> pulls[v] + [0, .0001, -.0004][kind];
+
+    const place = new Int32Array(count*3);
     for (const [key, list] of blocks)
     {
         const [bx, by] = key.split(',').map(Number), origin = vec3((bx + .5)*blockSize, 0, -(by + .5)*blockSize);
         place.fill(-1);
         const used = [], indices = new Uint32Array(list.length);
-        list.forEach((v, i)=> indices[i] = place[v] < 0 ? place[v] = used.push(v) - 1 : place[v]);
+        for (let i = 0; i < list.length; i += 3)
+        {
+            const kind = pullClass(list[i], list[i+1], list[i+2]);
+            for (let j = i; j < i + 3; ++j)
+            {
+                const v = list[j]*3 + kind;
+                indices[j] = place[v] < 0 ? place[v] = used.push(v) - 1 : place[v];
+            }
+        }
         const floats = new Float32Array(used.length*RENDER3D_VERTEX_FLOATS), ints = new Uint32Array(floats.buffer);
-        used.forEach((v, i)=> meshWriteVertex(floats, ints, i*RENDER3D_VERTEX_FLOATS,
-            data.x[v] - origin.x, data.z[v], -data.y[v] - origin.z,
-            info[v*4+2], info[v*4+3], 0, info[v*4], info[v*4+1], corner[v]));
+        used.forEach((key, i)=>
+        {
+            const v = floor(key/3);
+            meshWriteVertex(floats, ints, i*RENDER3D_VERTEX_FLOATS, data.x[v] - origin.x, data.z[v], -data.y[v] - origin.z,
+                info[v*4+2], info[v*4+3], pull(v, key%3), info[v*4], info[v*4+1], corner[v]);
+        });
         const mesh = new Mesh().setVertexData(floats, indices);
         mesh.doubleSided = true; // the walls' outlines run either way round
         addSurface(origin, mesh, downtownShader, 0);

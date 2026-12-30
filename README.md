@@ -2,8 +2,13 @@
 
 Glide over a 3D Austin, Texas, in the browser. Made from open map data with [LittleJS](https://github.com/KilledByAPixel/LittleJS).
 
-Move the mouse to steer. Hold the left button or space to speed up, the right button or shift to hover.
-The arrow keys and WASD steer too. You fly faster the higher you are.
+There are two ways to move, and a click or the space bar switches between them:
+
+- **Gliding**: you drift forward and the mouse steers. You go faster the higher you are.
+- **Direct**: the camera stays put. Drag to look around, W A S D or the arrow keys to move, Q and E for down and up,
+  and the wheel to go forward and back.
+
+Shift makes both faster. Nothing but the ground stops you. The slider at the bottom right sets the time of day.
 
 ## Run it
 
@@ -13,10 +18,10 @@ There is nothing to build. The page needs a web server, any will do. With Node:
 
 then open http://localhost:8126
 
-Settings go in the address, like `?radius=40&t=33`:
+Settings go in the address, like `?radius=9&t=33`:
 
-- `radius` is how far out buildings load, in kilometers, from 4 to 40. 9 is the default, 40 is the whole city.
-- `t` is the time of day: 0 morning, 26 late afternoon, 33 dusk, 42 night.
+- `radius` is how far out buildings load, in kilometers, from 4 to 40. The default is 40, the whole city.
+- `t` is the time of day it starts at: 0 morning, 26 late afternoon, 33 dusk, 42 night.
 - `stats` shows the frame rate.
 
 ## How it works
@@ -24,7 +29,8 @@ Settings go in the address, like `?radius=40&t=33`:
 - `src/data.js` loads the packed map files
 - `src/city.js` turns them into buildings, trees, ground and water
 - `src/shaders.js` draws the windows, streets, light, haze and sky
-- `src/fly.js` is the gliding and what you bump into
+- `src/shadow.js` draws the shadow maps, only when the sun moves or you have gone some way, as the city stands still
+- `src/fly.js` is the two ways to move
 - `src/main.js` starts it all
 - `tools/export.py` made the files in `data/` from the source map data, which is not in this repository
 - `tools/check.mjs` opens the page in Chrome, takes screenshots and measures the frame rate

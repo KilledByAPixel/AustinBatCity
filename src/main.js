@@ -1,13 +1,13 @@
 // Austin Fly: glide over a 3D Austin made from open map data
 // Settings in the address, like ?radius=40&t=30
-//   radius  how far out simple buildings load, in kilometers, 9 to 40
+//   radius  how far out simple buildings load, in kilometers, 4 to 40, the whole city
 //   t       time of day on the film's clock, from 0, morning, through 26, late afternoon, to 45, night
 //   stats   show the frame rate
 'use strict';
 
 const settings = new URLSearchParams(location.search);
 const setting = (name, value)=> parseFloat(settings.get(name)) || value;
-const worldRadius = clamp(setting('radius', 9), 4, 40)*1000;
+const worldRadius = clamp(setting('radius', 40), 4, 40)*1000;
 const intro = document.getElementById('intro'), loadingBar = intro.querySelector('i');
 let skyBall, cityReady = false, loadedBytes = 0;
 
@@ -25,14 +25,10 @@ async function gameInit()
     new Render3DPlugin;
     render3D.anisotropy = 8;
     render3D.shadows = true;
-    render3D.shadowMapSize = 4096;
-    render3D.shadowRange = 1600;
-    render3D.shadowBias = .0011;
     setTimeOfDay(setting('t', 26.3));
     setShaderUniform('uHaze', 1/45000);
     setShaderUniform('uEdge', worldRadius*1.9);
     setShaderUniform('uExposure', .8);
-    setShaderUniform('uShadowRange', render3D.shadowRange);
 
     // everything downloads at once, and is built as the engine waits
     const start = performance.now();
@@ -67,8 +63,33 @@ function gameUpdate()
 {
     if (!cityReady) return;
     flyer.frozen || updateFlight(timeDelta);
-    if (flyer.steer.length() > .2) intro.classList.add('gone');
+    if (flyer.steer.length() > .2) introSeen();
 }
+
+// the title leaves once someone is flying, the help for each way to move shows for a while when it changes
+const help = document.getElementById('help'), helpTexts = {
+    glide: 'Move the mouse to steer, hold Shift to go faster. Click to stop and look around.',
+    direct: 'Drag to look, W A S D to move, Q and E for down and up, wheel to go forward and back. Click to glide.'};
+let helpTimer;
+function introSeen() { intro.classList.contains('gone') || (intro.classList.add('gone'), showHelp()); }
+function showHelp()
+{
+    intro.classList.add('gone');
+    help.textContent = flyer.gliding ? helpTexts.glide : helpTexts.direct;
+    help.classList.add('show');
+    clearTimeout(helpTimer);
+    helpTimer = setTimeout(()=> help.classList.remove('show'), 9000);
+}
+
+// the time of day slider; what happens on it is kept from the engine, which would steer by it
+const dayPanel = document.getElementById('day'), daySlider = dayPanel.querySelector('input');
+daySlider.value = setting('t', 26.3);
+daySlider.addEventListener('input', ()=> setTimeOfDay(+daySlider.value));
+daySlider.addEventListener('change', ()=> daySlider.blur());
+for (const name of ['mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown'])
+    dayPanel.addEventListener(name, event=> event.stopPropagation());
+dayPanel.addEventListener('mouseenter', ()=> onPanel = true);
+dayPanel.addEventListener('mouseleave', ()=> onPanel = false);
 
 function gameUpdatePost()
 {
@@ -97,7 +118,11 @@ function frameRateShown()
 const austin = window.austin =
 {
     flyer, setTimeOfDay, cityObjects,
-    view(x, y, z, yaw, pitch=0) { Object.assign(flyer, {pos: vec3(x, y, z), yaw, pitch, roll: 0, frozen: true}); },
+    view(x, y, z, yaw, pitch=0)
+    {
+        Object.assign(flyer, {pos: vec3(x, y, z), yaw, pitch, roll: 0, speed: 0, frozen: true});
+        render3D.camera.fov = 1;
+    },
     release() { flyer.frozen = false; },
     get ready() { return cityReady; }
 };

@@ -103,11 +103,24 @@ vec4 aFinish(vec3 col)
     col = col*(2.51*col + .03)/(col*(2.43*col + .59) + .14); // a film tone curve
     return vec4(pow(clamp(col, 0., 1.), vec3(1./2.2)), 1);
 }
-// shadows are drawn near the camera and fade out with distance
+// one of the two shadow maps side by side in the texture, side is 0 or 1; four soft samples
+float aShadowTap(vec3 q, float side, float bias)
+{
+    vec2 t = 1./vec2(textureSize(shadowMap, 0));
+    q.x = (q.x + side)*.5;
+    q.z -= bias;
+    return (texture(shadowMap, q + vec3(-.4, -1.2, 0)*t.xyx) + texture(shadowMap, q + vec3(1.2, -.4, 0)*t.xyx) +
+        texture(shadowMap, q + vec3(.4, 1.2, 0)*t.xyx) + texture(shadowMap, q + vec3(-1.2, .4, 0)*t.xyx))*.25;
+}
+// the sharp map near the camera runs into the wide one, and that fades out where shadows are too small to see
 float aShadow()
 {
-    float d = distance(P, cameraPos), far = uShadowRange*.8;
-    return d > far ? 1. : mix(shadow(), 1., smoothstep(far*.75, far, d));
+    vec3 a = (uShadowNear*vec4(P, 1)).xyz*.5 + .5, b = (uShadowFar*vec4(P, 1)).xyz*.5 + .5;
+    vec2 e = abs(a.xy - .5), g = abs(b.xy - .5);
+    float near = 1. - smoothstep(.42, .49, max(e.x, e.y)), far = 1. - smoothstep(.38, .49, max(g.x, g.y)), s = 1.;
+    if (near < 1. && far > 0.) s = mix(1., aShadowTap(b, 1., .00002), far);
+    if (near > 0.) s = mix(s, aShadowTap(a, 0., .00003), near);
+    return s;
 }
 // sunlight, light from the sky above and light bounced off the ground
 vec3 aLight(vec3 n, float sh)
@@ -130,10 +143,14 @@ float aBand(float f, float h, float w)
 `;
 
 // a vertex snippet is its declarations and the body of mainVertex, all of them pass on vRel
+// where surfaces lie in one another they are told apart by pull, a move toward the camera by that share of the distance,
+// too small to see but enough for one of them to always be in front
 const makeShader = (fragment, declare='', body='')=> new Shader(commonCode + fragment,
     `out vec3 vRel;${declare}
-void mainVertex(inout vec3 pos, inout vec3 normal) { ${body} vRel = pos - cameraPos; }`,
-    {...dayAt(0), uHaze: 0, uEdge: 1e5, uExposure: 1, uShadowRange: 1000});
+void mainVertex(inout vec3 pos, inout vec3 normal)
+{ float pull = 0.; ${body} vRel = pos - cameraPos; pos -= vRel*pull*uPull; }`,
+    {...dayAt(0), uHaze: 0, uEdge: 1e5, uExposure: 1, uPull: 1,
+        uShadowNear: new Matrix4, uShadowFar: new Matrix4});
 
 ///////////////////////////////////////////////////////////////////////////////
 // buildings: vInfo is a random number, the kind, the ground's height and the roof's
@@ -231,11 +248,13 @@ const buildingShader = makeShader(cityCode, 'flat out vec4 vInfo;flat out vec2 v
         pos = m3.xyz + m0.xyz/a*t.y*max(a - b*.9, a*.12);
         pos.y = top;
     }
-    else pos.y = t.x < .5 ? gz - 2.5 : gz + eave;`);
+    else pos.y = t.x < .5 ? gz - 2.5 : gz + eave;
+    pull = fract(instanceData.x*7.3)*.0003;`);
 
 // downtown carries the same four numbers in its points, and the corner in its color's four bytes, in quarter meters
 const downtownShader = makeShader(cityCode, 'flat out vec4 vInfo;flat out vec2 vAnchor;', `
     vInfo = vec4(t.x, t.y, n.x, n.y);
+    pull = n.z;
     normal = vec3(0,1,0);
     vec4 b = floor(c*255. + .5);
     vAnchor = vec2(b.x + b.y*256., b.z + b.w*256.)*.25 - 8192.;

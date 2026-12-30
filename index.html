@@ -11,13 +11,16 @@
 <body>
 <div id=intro>
     <h1>Austin Fly</h1>
-    <p id=how>Move the mouse to steer. Hold left to speed up, right to hover.</p>
+    <p id=how>Move the mouse to steer. Click to stop and look around.</p>
     <div id=bar><i></i></div>
 </div>
+<p id=help></p>
+<label id=day><span>Morning</span><input type=range min=0 max=43 step=.1 aria-label="Time of day"><span>Night</span></label>
 <footer>Map data © <a href=https://www.openstreetmap.org/copyright target=_blank rel=noopener>OpenStreetMap contributors</a>, City of Austin. Photos USGS/USDA. Terrain NASA. Made with <a href=https://github.com/KilledByAPixel/LittleJS target=_blank rel=noopener>LittleJS</a>.</footer>
 <script src=lib/littlejs.min.js></script>
 <script src=src/data.js></script>
 <script src=src/shaders.js></script>
+<script src=src/shadow.js></script>
 <script src=src/city.js></script>
 <script src=src/fly.js></script>
 <script src=src/main.js></script>
