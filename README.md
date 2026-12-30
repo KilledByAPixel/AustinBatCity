@@ -1,47 +1,58 @@
 # Austin Grackle
 
-Fly over a 3D Austin, Texas, in the browser, like one of the grackles that own the place. Made from open map data with [LittleJS](https://github.com/KilledByAPixel/LittleJS).
+**[Play it in your browser](https://killedbyapixel.github.io/AustinGrackle/)**
 
-There are two ways to move, and the space bar or Escape switches between them, or a tap on a touch screen:
+[![Downtown Austin at dusk, seen from over the river](docs/preview.jpg)](https://killedbyapixel.github.io/AustinGrackle/)
 
-- **Gliding**: you drift forward and the mouse steers. Hold the left button to go faster and the right one to go slower.
-  You also go faster the higher you are.
-- **Direct**: the camera stays put. Drag to look around, W A S D or the arrow keys to move, Q and E for down and up,
-  and the wheel to go forward and back.
+Fly over all of Austin, Texas, like one of the grackles that own the place. Swoop between the towers downtown, slip under
+the Congress Avenue bridge, circle the Capitol, or head for the hills and watch the lights come on at dusk.
 
-Shift makes both faster. Nothing but the ground stops you. The slider at the bottom right sets the time of day, and
-P or the button next to it saves a picture.
+It's free, there is nothing to install, and there is no score and no way to crash. It works best on a computer with a mouse.
 
-## Run it
+## How to play
 
-There is nothing to build. The page needs a web server, any will do. With Node:
+You are always gliding forward. Move the mouse to steer.
 
-    node tools/serve.mjs
+| While gliding | |
+|---|---|
+| Mouse | Steer |
+| Hold the left button | Go faster |
+| Hold the right button | Go slower |
+| Space or Escape | Stop and look around |
 
-then open http://localhost:8126
+| While stopped | |
+|---|---|
+| Drag the mouse | Look around |
+| W A S D or arrow keys | Move |
+| Q and E | Down and up |
+| Mouse wheel | Forward and back |
+| Space or Escape | Glide again |
 
-Settings go in the address, like `?radius=9&t=33`:
+**Any time:** hold Shift to go faster, press P to save a picture, and use the slider at the bottom right to go from morning
+to night.
 
-- `radius` is how far out buildings load, in kilometers, from 4 to 40. The default is 40, the whole city.
-- `t` is the time of day it starts at: 0 morning, 26 late afternoon, 33 dusk, 42 night.
-- `stats` shows the frame rate.
+You go faster the higher you are, so climb to cross the city and come down low to explore it.
 
-## How it works
+## How it was made
 
-- `src/data.js` loads the packed map files
-- `src/city.js` turns them into buildings, trees, ground and water
-- `src/shaders.js` draws the windows, streets, light, haze and sky
-- `src/shadow.js` draws the shadow maps, only when the sun moves or you have gone some way, as the city stands still
-- `src/fly.js` is the two ways to move
-- `src/main.js` starts it all
-- `tools/export.py` made the files in `data/` from the source map data, which is not in this repository
-- `tools/check.mjs` opens the page in Chrome, takes screenshots and measures the frame rate
+The city is real. Its 620,000 buildings, its streets, bridges and creeks, and the shape of the land all come from open map
+data, and the ground is colored by aerial photos. The Capitol, the UT Tower, the Congress Avenue bridge and a few other
+landmarks were each modeled on their own.
 
-## Credits and licenses
+The whole city is a download of about 15 MB. There are no pictures of the buildings in it: every window, wall and light is
+drawn by code from the building's shape. It runs on [LittleJS](https://github.com/KilledByAPixel/LittleJS), a small open
+source game engine.
 
-Code: MIT, see [LICENSE](LICENSE). Parts of the city's look come from MANIFEST by Kaiven, also MIT, see
-[lib/LICENSE-MANIFEST](lib/LICENSE-MANIFEST). LittleJS is MIT, see [lib/LICENSE-LittleJS](lib/LICENSE-LittleJS).
+It's a picture of the city, not a map. Building shapes are simplified, and the details of most of them are made up.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the Open Database License, with
-building footprints from the City of Austin, aerial photos from USDA and USGS, and terrain from NASA. The files in `data/`
-have their own terms, see [data/LICENSE.md](data/LICENSE.md).
+## Credits
+
+- Made by [Frank Force](https://github.com/KilledByAPixel) with [LittleJS](https://github.com/KilledByAPixel/LittleJS)
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+- Building footprints from the City of Austin
+- Aerial photos from USDA and USGS
+- Terrain from NASA
+- Parts of the city's look come from MANIFEST by Kaiven
+
+The code is under the [MIT license](LICENSE). The map data has its [own terms](data/LICENSE.md), and the licenses of
+[LittleJS](lib/LICENSE-LittleJS) and [MANIFEST](lib/LICENSE-MANIFEST) are included.

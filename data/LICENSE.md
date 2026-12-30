@@ -5,7 +5,7 @@ and keep the terms of their sources.
 
 | File | Made from | Terms |
 |---|---|---|
-| `buildings*.bin`, `downtown.bin`, `ground.bin`, `trees*.bin`, `landmarks.bin`, the street marks in `photo_c.webp` | OpenStreetMap, City of Austin building footprints (2013), SRTM terrain | [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| `buildings*.bin`, `downtown.bin`, `ground.bin`, `trees*.bin`, `landmarks.bin`, the street marks in `photo_b.webp` and `photo_c.webp` | OpenStreetMap, City of Austin building footprints (2013), SRTM terrain | [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 | the pictures in `photo_*.webp` | NAIP aerial photos, USDA and USGS | public domain |
 
 © OpenStreetMap contributors, https://www.openstreetmap.org/copyright
