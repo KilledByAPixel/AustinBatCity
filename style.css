@@ -18,6 +18,10 @@ footer a { color: inherit; }
     pointer-events: none; transition: opacity .8s; text-shadow: 0 1px 6px #000b; }
 #help.show { opacity: 1; }
 
+#picture { position: fixed; right: 372px; bottom: 8px; z-index: 11; padding: 2px 9px; font: inherit; font-size: 13px; color: inherit;
+    background: #0003; border: 1px solid #fff8; border-radius: 4px; opacity: .8; cursor: pointer; text-shadow: 0 1px 3px #0009; }
+#picture:hover, #picture:focus-visible { opacity: 1; background: #0006; }
+
 #day { position: fixed; right: 16px; bottom: 7px; z-index: 11; display: flex; align-items: center; gap: 9px;
     font-size: 13px; opacity: .8; transition: opacity .2s; text-shadow: 0 1px 3px #0009; }
 #day:hover, #day:focus-within { opacity: 1; }

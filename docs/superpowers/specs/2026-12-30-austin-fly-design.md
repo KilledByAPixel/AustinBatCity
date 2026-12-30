@@ -55,7 +55,16 @@ Measured in a real Chrome window on the GPU at 1920x1080:
 
 ## Later, only if the test passes
 
-The whole city, then time of day with lit windows, jump to landmarks, and bats at dusk. Then phones. Not planned: city assembling intro, moving cars, game rules, accounts, a server.
+The whole city and the time of day are in. Next, jump to landmarks, then phones. Not planned: bats, traffic, city assembling intro, game rules, accounts, a server.
+
+## Changed after Frank flew it (2026-12-30)
+
+- The whole city is the default, and running smoothly comes before detail.
+- Buildings no longer stop or push the camera. There is a direct camera mode next to gliding.
+- Shadows cover 18 km and are drawn once, not every frame.
+- Every bridge ends on its street, and nothing may hang in the air: `node tools/check.mjs --floating` looks for it.
+- Streets are drawn for the 16 km around downtown, not only the 4 km in the middle.
+- No bats and no traffic, to keep it simple.
 
 ## Licences, before anything is published
 

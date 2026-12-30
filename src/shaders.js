@@ -248,7 +248,7 @@ const buildingShader = makeShader(cityCode, 'flat out vec4 vInfo;flat out vec2 v
         pos = m3.xyz + m0.xyz/a*t.y*max(a - b*.9, a*.12);
         pos.y = top;
     }
-    else pos.y = t.x < .5 ? gz - 2.5 : gz + eave;
+    else pos.y = t.x < .5 ? m3.y : gz + eave; // the matrix has how far down its walls go
     pull = fract(instanceData.x*7.3)*.0003;`);
 
 // downtown carries the same four numbers in its points, and the corner in its color's four bytes, in quarter meters
@@ -292,41 +292,67 @@ void mainImage(out vec4 c, vec2 uv)
 ///////////////////////////////////////////////////////////////////////////////
 // the ground: three aerial photos, sharper toward downtown; the engine's color, glow and normal map slots hold them
 
-const groundShader = makeShader(`
+// bridge is 1 on a bridge, which is all street whatever the photo has there
+const groundCode = `
 vec4 aPhoto(sampler2D map, vec3 area) { return texture(map, (P.xz - area.xy)/area.z + .5); }
 float aInside(vec3 area)
 {
     vec2 q = abs(P.xz - area.xy);
     return 1. - smoothstep(area.z*.42, area.z*.49, max(q.x, q.y));
 }
-void mainImage(out vec4 c, vec2 uv)
+vec3 aGround(float bridge)
 {
     const vec3 A = vec3(0, 0, 80000), B = vec3(-500, 500, 16384), D = vec3(-300, 1150, 4096);
     float inB = aInside(B), inC = aInside(D);
-    vec4 d = aPhoto(tex, D);
-    vec3 col = mix(mix(aPhoto(normalTex, A).rgb, aPhoto(emissiveTex, B).rgb, inB), d.rgb, inC);
+    vec4 d = aPhoto(tex, D), b = aPhoto(emissiveTex, B);
+    vec3 col = mix(mix(aPhoto(normalTex, A).rgb, b.rgb, inB), d.rgb, inC);
     col = pow(col, vec3(2.2));
     float dist = length(vRel);
-    // the sharpest photo's alpha holds the streets, which get crisp edges and an even surface close up
-    float road = (1. - d.a)*2., w = max(fwidth(road), .02), street = clamp((road - .5)/w + .5, 0., 1.);
-    float close = inC*(1. - smoothstep(250., 1100., dist));
+    // the sharper two photos' alpha holds the streets, which get crisp edges and an even surface close up
+    float road = (1. - mix(b.a, d.a, inC))*2., w = max(fwidth(road), .02), street = clamp((road - .5)/w + .5, 0., 1.);
+    float close = inB*(1. - smoothstep(400., 2200., dist));
     float kerb = clamp((.13 - abs(road - .42))/w + .5, 0., 1.);
-    col = mix(col, vec3(.40,.38,.34)*(.8 + .4*aNoise(P.xz*.5)), kerb*close*.3);
-    col = mix(col, vec3(.105,.103,.102)*(.75 + .5*aNoise(P.xz*.12)), street*close*.8);
+    col = mix(col, vec3(.40,.38,.34)*(.8 + .4*aNoise(P.xz*.5)), kerb*close*.3*(1. - bridge));
+    col = mix(col, vec3(.105,.103,.102)*(.75 + .5*aNoise(P.xz*.12)), max(street*close, bridge)*.8);
     // the photo is a meter a pixel at best, so close up some grain stands in for what it lacks
     float near = 1. - smoothstep(60., 500., dist);
-    col *= 1. + near*(aNoise(P.xz*1.7) + aNoise(P.xz*.45) - 1.)*.45;
-    col *= aLight(normalize(N), aShadow());
-    c = aFinish(aHaze(col));
-}`);
-
-// bridge decks: asphalt on top, concrete at the sides
-const deckShader = makeShader(`
+    return col*(1. + near*(aNoise(P.xz*1.7) + aNoise(P.xz*.45) - 1.)*.45);
+}`;
+const groundShader = makeShader(groundCode + `
 void mainImage(out vec4 c, vec2 uv)
 {
-    vec3 n = aFlatNormal();
-    c = aFinish(aHaze((n.y > .5 ? vec3(.13,.127,.125) : vec3(.4,.385,.355))*aLight(n, aShadow())));
+    c = aFinish(aHaze(aGround(0.)*aLight(normalize(N), aShadow())));
 }`);
+
+// bridge decks: street on top, concrete at the sides
+// vDeck is how far across and along it is in meters, how much of it is bridge and not yet street, and how clear its lines are
+const deckShader = makeShader(groundCode + `
+in vec4 vDeck;
+float aLine(float x, float at, float h)
+{
+    float w = max(fwidth(x), .001);
+    return clamp((h - abs(abs(x) - at))/w + .5, 0., 1.)*min(1., 2.*h/w);
+}
+void mainImage(out vec4 c, vec2 uv)
+{
+    vec3 n = aFlatNormal(), col = vec3(.4,.385,.355)*(.85 + .3*aNoise(vec2(P.x + P.z, P.y*2.)*.6));
+    if (n.y > .5)
+    {
+        col = aGround(vDeck.z);
+        if (vDeck.w > 0.)
+        {
+            // sidewalks of concrete slabs, two yellow lines in the middle, white ones between the lanes
+            float x = vDeck.x, y = vDeck.y, wx = max(fwidth(x), .001), wy = fwidth(y);
+            float walk = clamp((abs(x) - 7.6)/wx + .5, 0., 1.);
+            vec3 slab = vec3(.33,.315,.29)*(.85 + .3*aNoise(P.xz*.8))*(1. - .35*aBand(fract(y/2.4) - .5, .02, wy/2.4));
+            col = mix(col, slab, walk*vDeck.w);
+            col = mix(col, vec3(.5,.33,.05), aLine(x, .2, .08)*vDeck.w*.8);
+            col = mix(col, vec3(.55), aLine(x, 3.8, .08)*aBand(fract(y/12.) - .5, .15, wy/12.)*vDeck.w*.8);
+            col = mix(col, vec3(.2,.19,.175), aLine(x, 7.6, .15)*vDeck.w);
+        }
+    }
+    c = aFinish(aHaze(col*aLight(n, aShadow())));
+}`, 'out vec4 vDeck;', 'vDeck = vec4(t, c.xy); vertexColor = vec4(1); pull = .0004;');
 
 const waterShader = makeShader(`
 void mainImage(out vec4 c, vec2 uv)

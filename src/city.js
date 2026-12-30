@@ -100,6 +100,7 @@ function buildBuildings(data)
 {
     buildingTiles ||= new TileSet(buildingShader, 2);
     const size = data.tile, wide = 3, far = 4000, groups = new Map;
+    data.foot = buildingFeet(data);
     const sizeOf = (n)=> max(data.height[n], min(data.hw[n], data.hh[n])*2);
     let i = 0;
     for (const [tx, ty, count] of data.tiles)
@@ -121,6 +122,17 @@ function buildBuildings(data)
         solidBox(data.x[n], -data.y[n], data.hw[n], data.hh[n], cos(data.angle[n]), -sin(data.angle[n]), data.ground[n] + data.height[n]);
 }
 
+// how far down each building's walls go: under its lowest corner, as many stand on slopes
+function buildingFeet(data)
+{
+    return Float32Array.from(data.x, (x, i)=>
+    {
+        const y = data.y[i], c = cos(data.angle[i]), s = sin(data.angle[i]), a = data.hw[i], b = data.hh[i];
+        const g = (u, v)=> groundHeight(x + u*c - v*s, -y - u*s - v*c);
+        return min(data.ground[i] - 2, g(a, b), g(-a, b), g(a, -b), g(-a, -b)) - .5;
+    });
+}
+
 function buildingTile(data, list, sizeOf, center, reach)
 {
     const count = list.length, set = new InstancedTile(buildingMesh, count, center, reach, 1e9);
@@ -133,7 +145,7 @@ function buildingTile(data, list, sizeOf, center, reach)
         m[k] = c*hw;  m[k+1] = 0; m[k+2] = -s*hw; m[k+3] = 0;
         m[k+4] = 0;   m[k+5] = 1; m[k+6] = 0;     m[k+7] = 0;
         m[k+8] = s*hh; m[k+9] = 0; m[k+10] = c*hh; m[k+11] = 0;
-        m[k+12] = data.x[i]; m[k+13] = 0; m[k+14] = -data.y[i]; m[k+15] = 1;
+        m[k+12] = data.x[i]; m[k+13] = data.foot[i]; m[k+14] = -data.y[i]; m[k+15] = 1;
         info[j*4] = fract(data.x[i]*.7131 + data.y[i]*.3917); // a random number of its own, from its place
         info[j*4+1] = data.kind[i];
         info[j*4+2] = data.ground[i];
@@ -173,9 +185,11 @@ const treeMeshNear = (()=>
     return mesh;
 })();
 
+const treeGround = (data)=> Float32Array.from(data.x, (x, i)=> groundHeight(x, -data.y[i]) - .1);
 function buildTrees(data, maxDistance)
 {
     treeTiles ||= new TileSet(treeShader, 3);
+    data.ground = treeGround(data);
     // small tiles, so only the nearest few need the detailed tree, in groups of five by five
     const size = 400, wide = 5, groups = new Map;
     for (let i = 0; i < data.x.length; ++i)
@@ -298,8 +312,23 @@ function buildDowntown(data)
 
 let congressBridge;
 const asphalt = new Color(.36, .36, .35, 0).rgbaInt();
+// the feet of the landmarks go down into the ground wherever it is lower than they are
+function settleLandmarks(data)
+{
+    for (const part of data.parts)
+    {
+        if (part.name == 'bridge') continue;
+        const points = new Set(data.index.subarray(part.start, part.start + part.count));
+        let low = 1e9;
+        for (const v of points) low = min(low, data.z[v]);
+        for (const v of points)
+            if (data.z[v] < low + .3) data.z[v] = min(data.z[v], groundHeight(data.x[v], -data.y[v]) - .5);
+    }
+}
+
 function buildLandmarks(data)
 {
+    settleLandmarks(data);
     for (const part of data.parts)
     {
         const origin = vec3(part.x, 0, -part.y), slice = data.index.subarray(part.start, part.start + part.count);
@@ -351,44 +380,72 @@ function buildGround(data)
                 indices.push(v, v+1, v+w+1, v, v+w+1, v+w);
             }
         }
-        const o = addSurface(origin, new Mesh().setVertexData(floats, new Uint16Array(indices)), groundShader, 5, photoTextures[0]);
-        o.emissiveMap = photoTextures[1]; o.emissiveMapColor = BLACK;
-        o.normalMap = photoTextures[2];
+        withPhotos(addSurface(origin, new Mesh().setVertexData(floats, new Uint16Array(indices)), groundShader, 5));
     }
 
     buildFlat(data.waterX, data.waterY, data.waterZ, data.waterTris, waterShader, 4);
-    const q = data.deckQuads, tris = new Uint32Array(q.length*1.5);
-    for (let i = 0, k = 0; i < q.length; i += 4, k += 6)
-        tris.set([q[i], q[i+1], q[i+2], q[i], q[i+2], q[i+3]], k);
-    buildFlat(data.deckX, data.deckY, data.deckZ, tris, deckShader, 3);
+    buildDecks(data);
 }
 
-// the Congress bridge's model ends in the air, so a ramp carries the street from each end down to the ground
-function buildRamps(b)
+// the simple bridges, whose ends lie on the street; see bridges in tools/export.py
+function buildDecks(data)
 {
-    const x = [], y = [], z = [], indices = [], steps = 12, long = 110, wide = 10.5;
-    for (const end of [-1, 1])
-    for (let i = 0; i <= steps; ++i)
+    const {deckX: x, deckY: y, deckZ: z, deckQuads: q} = data, colors = new Uint32Array(x.length);
+    for (let i = 0; i < x.length; ++i) // all street where it is off the ground, and what the photo has where it lies on it
+        colors[i] = new Color(clamp((z[i & ~3] - groundHeight(x[i], -y[i]) - .2)/.8), 0, 0, 1).rgbaInt();
+    const tris = new Uint32Array(q.length*1.5);
+    for (let i = 0, k = 0; i < q.length; i += 4, k += 6)
+        tris.set([q[i], q[i+1], q[i+2], q[i], q[i+2], q[i+3]], k);
+    withPhotos(buildFlat(x, y, z, tris, deckShader, 3, new Float32Array(x.length*2), colors));
+}
+
+function withPhotos(o)
+{
+    o.tileInfo = photoTextures[0];
+    o.emissiveMap = photoTextures[1]; o.emissiveMapColor = BLACK;
+    o.normalMap = photoTextures[2];
+    return o;
+}
+
+// the street over the Congress bridge, and on from both ends of its model, which end in the air, until it is on the ground
+function buildCongressStreet(b)
+{
+    const x = [], y = [], z = [], indices = [], texts = [], colors = [], across = [-1, -.5, 0, .5, 1], top = 10.33, half = 145;
+    const place = (u, v)=> [b.x + u*cos(b.rot) - v*sin(b.rot), b.y + u*sin(b.rot) + v*cos(b.rot)];
+    const ground = (u, v)=> { const [px, py] = place(u, v); return groundHeight(px, -py) + .1; };
+    // the north bank rises above the bridge, so there the street is met sooner
+    const reach = [-1, 1].map(end=> { let l = 30; while (l < 110 && ground(0, end*(half + l)) < top) l += 2; return l; });
+    const rows = [];
+    for (let d = reach[0] + 4; d > 0; d -= 4) rows.push([-half - d, d/reach[0]]);
+    for (let v = -half; v <= half; v += 5) rows.push([v, 0]);
+    for (let d = 4; d < reach[1] + 6; d += 4) rows.push([half + d, d/reach[1]]);
+    rows.forEach(([v, k], i)=>
     {
-        const v = end*(144 + i/steps*long), low = [], first = x.length;
-        for (const u of [-wide, wide])
+        const first = x.length, wide = k ? 10.55 : 10.2, bridge = 1 - smoothStep(percent(k, .7, 1)), lines = 1 - smoothStep(percent(k, .3, .95));
+        const add = (u, h)=>
         {
-            const px = b.x + u*cos(b.rot) - v*sin(b.rot), py = b.y + u*sin(b.rot) + v*cos(b.rot), g = groundHeight(px, -py);
-            x.push(px, px), y.push(py, py), z.push(0, g - 3), low.push(g);
+            const [px, py] = place(u*wide, v);
+            x.push(px), y.push(py), z.push(h), texts.push(u*wide, v), colors.push(new Color(bridge, lines, 0, 1).rgbaInt());
+        };
+        for (const u of across)
+        {
+            const g = ground(u*wide, v);
+            add(u, k > 1 ? g - .15 : k ? max(lerp(top, g, smoothStep(k)), g) : top);
         }
-        z[first] = z[first+2] = lerp(10.3, max(...low) + .15, smoothStep(i/steps));
-        if (i) for (const [a, c] of [[0, 2], [0, 1], [2, 3]])
-            indices.push(first+a-4, first+c-4, first+c, first+a-4, first+c, first+a);
-    }
-    buildFlat(x, y, z, new Uint32Array(indices), deckShader, 3);
+        for (const u of [-1, 1]) add(u, k ? ground(u*wide, v) - 3 : top - .3); // the foot of the walls at the sides
+        if (i) for (const [a, c] of [[0, 1], [1, 2], [2, 3], [3, 4], [5, 0], [4, 6]])
+            indices.push(first+a-7, first+c-7, first+c, first+a-7, first+c, first+a);
+    });
+    withPhotos(buildFlat(x, y, z, new Uint32Array(indices), deckShader, 3, texts, colors));
 }
 
 // one mesh from places and triangles, seen from both sides
-function buildFlat(x, y, z, indices, shader, order)
+function buildFlat(x, y, z, indices, shader, order, texts, colors)
 {
     const floats = new Float32Array(x.length*RENDER3D_VERTEX_FLOATS), ints = new Uint32Array(floats.buffer);
     for (let i = 0; i < x.length; ++i)
-        meshWriteVertex(floats, ints, i*RENDER3D_VERTEX_FLOATS, x[i], z[i], -y[i], 0, 1, 0, 0, 0, 0xffffffff);
+        meshWriteVertex(floats, ints, i*RENDER3D_VERTEX_FLOATS, x[i], z[i], -y[i], 0, 1, 0,
+            texts ? texts[i*2] : 0, texts ? texts[i*2+1] : 0, colors ? colors[i] : 0xffffffff);
     const mesh = new Mesh().setVertexData(floats, indices);
     mesh.doubleSided = true;
     return addSurface(vec3(), mesh, shader, order);
@@ -446,16 +503,29 @@ function roofHeight(x, z)
     return i >= 0 && j >= 0 && i < solidCount && j < solidCount ? solidGrid[j*solidCount + i] : -1e3;
 }
 
-// the ground's height, never below the lake
+// the ground's height, never below the lake; asked for millions of times while loading, so which line of the grid is
+// before a place comes from a table
+let groundLines;
 function groundHeight(x, z)
 {
-    const {gx, gy, height} = groundGrid, nx = gx.length;
-    const find = (g, v)=>
+    const {gx, gy, height} = groundGrid, nx = gx.length, step = 10;
+    groundLines ||= [gx, gy].map(g=>
     {
-        let a = 0, b = g.length - 1;
-        while (b - a > 1) { const m = a + b >> 1; g[m] > v ? b = m : a = m; }
-        return [a, clamp((v - g[a])/(g[b] - g[a]))];
+        const table = new Uint16Array(ceil((g.at(-1) - g[0])/step) + 1);
+        for (let i = 0, a = 0; i < table.length; ++i)
+        {
+            while (a < g.length - 2 && g[a+1] <= g[0] + i*step) ++a;
+            table[i] = a;
+        }
+        return table;
+    });
+    const line = (g, table, v)=>
+    {
+        let a = table[clamp(floor((v - g[0])/step), 0, table.length - 1)];
+        while (a < g.length - 2 && g[a+1] <= v) ++a;
+        return a;
     };
-    const [i, u] = find(gx, x), [j, v] = find(gy, -z), k = j*nx + i;
+    const i = line(gx, groundLines[0], x), j = line(gy, groundLines[1], -z), k = j*nx + i;
+    const u = clamp((x - gx[i])/(gx[i+1] - gx[i])), v = clamp((-z - gy[j])/(gy[j+1] - gy[j]));
     return max(0, lerp(lerp(height[k], height[k+1], u), lerp(height[k+nx], height[k+nx+1], u), v));
 }

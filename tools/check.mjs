@@ -1,12 +1,13 @@
 // Opens the page in Chrome, visits set viewpoints, and saves screenshots and frame times to shots/
-//   node tools/check.mjs [--soak] [--fly] [--hands] [--flicker] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--size 2560x1440] [--time]
+//   node tools/check.mjs [--soak] [--floating] [--fly] [--hands] [--flicker] [--window] [--uncapped] [--query "radius=40&t=30"] [--views bridge,capitol] [--name run] [--size 2560x1440] [--time]
 // --soak steers at random for half an hour of flight and reports anything but smooth flying above the ground
+// --floating looks for bridges, buildings and trees that hang in the air
 // --flicker counts the pixels where two surfaces fight over which is in front
 // --hands flies with real mouse and key events
 // --fly times a flight through downtown and up over the city
 // --window uses a visible 1920x1080 window, needed for true frame rates; without it Chrome runs hidden
 import {serve} from './serve.mjs';
-import {mkdir, writeFile, rm} from 'node:fs/promises';
+import {mkdir, writeFile, rm, readdir, copyFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -22,6 +23,13 @@ const allViews = {
     start:    [-250, 95, 2350, .12, 0],
     roofs:    [-73, 95, 2011, -.81, 0],
     street:   [-420, 170, 1250, -.5, -.6],
+    north:    [-520, 60, 1330, -.9, -.75],
+    south:    [-470, 60, 1690, .3, -.7],
+    top:      [-425, 170, 1290, -.31, -1.5],
+    creek2:   [-1390, 45, 1290, 0, -.7],
+    suburb:   [2600, 90, 3300, .8, -.25],
+    hills:    [-4500, 330, -1800, .9, -.25],
+    creek:    [330, 40, 1310, -.3, -.7],
     bridge:   [-560, 26, 1760, -.42, .02],
     under:    [-330, 4, 1520, 1.45, .04],
     congress: [-395, 22, 1230, -.31, .02],
@@ -111,6 +119,61 @@ try
         steerInput = real;
         return result;
     })()`);
+    if (has('floating')) report.floating = await run(`(async ()=>
+    {
+        const result = {}, worst = (name, list, limit)=>
+        {
+            const bad = list.filter(o=> o.gap > limit).sort((a, b)=> b.gap - a.gap);
+            result[name] = {of: list.length, floating: bad.length, worst: bad.slice(0, 12).map(o=> o.gap.toFixed(1) + ' m at ' + o.at.map(v=> v|0) + ' ' + (o.kind ?? ''))};
+        };
+        const g = (x, y)=> groundHeight(x, -y), {deckX: x, deckY: y, deckZ: z, deckQuads: q} = await loadBin('ground.bin');
+        // bridges end where a section has a quad of its own; ends that meet another bridge may be up in the air
+        const ends = [];
+        for (let i = 0; i < q.length; i += 4) if (q[i+3] == q[i] + 3 && q[i] % 4 == 0 && q[i+1] == q[i] + 1) ends.push(q[i]);
+        const at = (v)=> [(x[v] + x[v+1])/2, (y[v] + y[v+1])/2];
+        const high = ends.map(v=> ({v, at: at(v), gap: max(z[v] - g(x[v], y[v]), z[v+1] - g(x[v+1], y[v+1]))})).filter(o=> o.gap > .5);
+        const loose = high.filter(o=> { for (let v = 0; v < x.length; v += 4) if (abs(v - o.v) > 4 && abs(z[v] - o.gap - g(...o.at)) < 3 && hypot(at(v)[0] - o.at[0], at(v)[1] - o.at[1]) < 14) return false; return true; });
+        result.bridgeEnds = {of: ends.length, high: high.length};
+        worst('bridge ends', loose, .5);
+        const corners = [];
+        for (const i of ringFiles)
+        {
+            const d = await loadBin('buildings' + i + '.bin'), feet = buildingFeet(d);
+            for (let n = 0; n < d.x.length; ++n)
+            {
+                const c = cos(d.angle[n]), s = sin(d.angle[n]); let low = 1e9;
+                for (const u of [-1, 1]) for (const v of [-1, 1])
+                    low = min(low, g(d.x[n] + u*d.hw[n]*c - v*d.hh[n]*s, d.y[n] + u*d.hw[n]*s + v*d.hh[n]*c));
+                corners.push({gap: feet[n] - low, at: [d.x[n], d.y[n]]});
+            }
+        }
+        worst('buildings', corners, 0);
+        const trees = [];
+        for (const i of [0, 1, 2])
+        {
+            const d = await loadBin('trees' + i + '.bin'); d.ground = treeGround(d);
+            for (let n = 0; n < d.x.length; ++n) trees.push({gap: d.ground[n] - g(d.x[n], d.y[n]), at: [d.x[n], d.y[n]]});
+        }
+        worst('trees', trees, .8);
+        // downtown and landmarks: pieces that share points, and whether their lowest point is on the ground or on another piece
+        const d = await loadBin('downtown.bin'), low = new Map; let k = 0;
+        for (let i = 0; i < d.run.length; ++i)
+            for (let j = d.run[i]; j--; ++k)
+            {
+                const key = d.rnd[i] + ' ' + d.ground[i], o = low.get(key);
+                if (!o || d.z[k] < o.z) low.set(key, {z: d.z[k], at: [d.x[k], d.y[k]], gap: d.z[k] - g(d.x[k], d.y[k])});
+            }
+        worst('downtown', [...low.values()], .5);
+        const l = await loadBin('landmarks.bin');
+        settleLandmarks(l);
+        worst('landmarks', l.parts.filter(p=> p.name != 'bridge').map(p=>
+        {
+            // of the lowest points, the one highest over the ground
+            const points = [...new Set(l.index.subarray(p.start, p.start + p.count))], low = points.reduce((a, v)=> min(a, l.z[v]), 1e9);
+            return points.filter(v=> l.z[v] < low + 1).map(v=> ({gap: l.z[v] - g(l.x[v], l.y[v]), at: [l.x[v], l.y[v]], kind: p.name})).sort((a, b)=> b.gap - a.gap)[0];
+        }), .5);
+        return result;
+    })()`);
     if (has('flicker'))
     {
         // the same picture with the depth buffer starting a little further out each time: the only thing that can change
@@ -164,6 +227,8 @@ nearScale = 1 + i*.031;
         await mouse('mouseMoved', 960, 540); await sleep(200); await mouse('mouseMoved', 1500, 540); await sleep(1500); hands.mouseRight = await state(); await shot('hands_turn');
         await mouse('mouseMoved', 960, 540); await sleep(800);
         hands.shift = await hold('ShiftLeft', 'Shift', 16, 1500);
+        const button = async (button, buttons)=> { await mouse('mousePressed', 960, 540, {button, buttons, clickCount: 1}); await sleep(1500); const s = await state(); await mouse('mouseReleased', 960, 540, {button, clickCount: 1}); return s; };
+        await sleep(2500); hands.cruise = await state(); hands.leftFaster = await button('left', 1); await sleep(2500); hands.rightSlower = await button('right', 2); await sleep(300); hands.stillGliding = await state();
         await click(960, 540); await sleep(900); hands.clickStops = await state();
         await mouse('mouseMoved', 200, 900); await sleep(900); hands.mouseLeavesItAlone = await state(); await shot('hands_direct');
         await mouse('mousePressed', 900, 500, {button: 'left', buttons: 1, clickCount: 1});
@@ -176,6 +241,17 @@ nearScale = 1 + i*.031;
         await mouse('mouseMoved', box[0] + 5, box[1] + box[3]/2); await click(box[0] + box[2]*.77, box[1] + box[3]/2); await sleep(400);
         hands.slider = {...await state(), t: await run(`document.querySelector('#day input').value`)}; await shot('hands_dusk');
         await key('rawKeyDown', 'Space', ' ', 32); await sleep(60); await key('keyUp', 'Space', ' ', 32); await sleep(1500); hands.spaceGlides = await state();
+        const escape = async ()=> { await key('rawKeyDown', 'Escape', 'Escape', 27); await sleep(60); await key('keyUp', 'Escape', 'Escape', 27); await sleep(700); return state(); };
+        hands.escapeStops = await escape(); hands.escapeGlides = await escape(); await escape();
+        // a picture by key and one by button
+        await mkdir(profile + '/saved', {recursive: true});
+        await send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: resolve(profile, 'saved')});
+        await key('rawKeyDown', 'KeyP', 'p', 80); await sleep(60); await key('keyUp', 'KeyP', 'p', 80); await sleep(2000);
+        const spot = JSON.parse(await run(`JSON.stringify((r=> [r.x + r.width/2, r.y + r.height/2])(document.getElementById('picture').getBoundingClientRect()))`));
+        await mouse('mouseMoved', ...spot); await click(...spot); await sleep(2000);
+        const saved = (await readdir(profile + '/saved')).filter(f=> f.endsWith('.png'));
+        hands.pictures = {...await state(), files: saved.join(' ')};
+        if (saved[0]) await copyFile(profile + '/saved/' + saved[0], join(root, 'shots', 'saved.png'));
         for (const k in hands) hands[k] = Object.entries(hands[k]).map(([k, v])=> k + ' ' + v).join(', ');
     }
     if (has('fly'))
@@ -201,7 +277,7 @@ nearScale = 1 + i*.031;
             requestAnimationFrame(step);
         })`);
     }
-    for (const view of has('soak') || has('fly') || has('hands') || has('flicker') ? [] : views)
+    for (const view of has('floating') || has('soak') || has('fly') || has('hands') || has('flicker') ? [] : views)
     {
         await run(`austin.view(${allViews[view]})`);
         await sleep(view == views[0] ? 2500 : 500);

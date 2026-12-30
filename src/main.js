@@ -13,7 +13,7 @@ let skyBall, cityReady = false, loadedBytes = 0;
 
 // ring files hold the tiles out to these distances
 const ringFiles = [0, 1, 2, 3].filter(i=> [0, 4, 9, 18][i]*1000 < worldRadius);
-const loadTotal = 7.5e6 + [0, .59e6, 1.26e6, 2.45e6].slice(0, ringFiles.length).reduce((a, b)=> a + b);
+const loadTotal = 8.7e6 + [0, .59e6, 1.26e6, 2.45e6].slice(0, ringFiles.length).reduce((a, b)=> a + b);
 function loadProgress(bytes)
 {
     loadedBytes += bytes;
@@ -42,7 +42,7 @@ async function gameInit()
     buildGround(ground);
     buildDowntown(downtown);
     buildLandmarks(landmarks);
-    buildRamps(congressBridge);
+    buildCongressStreet(congressBridge);
     buildings.forEach(data=> buildBuildings(data));
     trees.forEach(data=> buildTrees(data, 5000));
     skyBall = buildSkyBall();
@@ -63,13 +63,14 @@ function gameUpdate()
 {
     if (!cityReady) return;
     flyer.frozen || updateFlight(timeDelta);
+    if (keyWasPressed('KeyP')) pictureWanted = true;
     if (flyer.steer.length() > .2) introSeen();
 }
 
 // the title leaves once someone is flying, the help for each way to move shows for a while when it changes
 const help = document.getElementById('help'), helpTexts = {
-    glide: 'Move the mouse to steer, hold Shift to go faster. Click to stop and look around.',
-    direct: 'Drag to look, W A S D to move, Q and E for down and up, wheel to go forward and back. Click to glide.'};
+    glide: 'Move the mouse to steer. Hold the left button to go faster, the right one to go slower. Click to stop and look around.',
+    direct: 'Drag to look, W A S D to move, Q and E for down and up, wheel to go forward and back. P saves a picture. Click to glide.'};
 let helpTimer;
 function introSeen() { intro.classList.contains('gone') || (intro.classList.add('gone'), showHelp()); }
 function showHelp()
@@ -81,15 +82,43 @@ function showHelp()
     helpTimer = setTimeout(()=> help.classList.remove('show'), 9000);
 }
 
-// the time of day slider; what happens on it is kept from the engine, which would steer by it
+// a picture of just the city, with the credit the map data asks for in its corner
+// taken at the end of the next frame, as what was drawn is gone once it is shown
+let pictureWanted = false;
+function savePicture()
+{
+    pictureWanted = false;
+    const canvas = document.createElement('canvas'), w = canvas.width = glCanvas.width, h = canvas.height = glCanvas.height;
+    const context = canvas.getContext('2d'), size = round(clamp(h/72, 11, 30));
+    context.drawImage(glCanvas, 0, 0);
+    context.font = size + 'px ' + getComputedStyle(document.body).fontFamily;
+    context.textAlign = 'right';
+    context.fillStyle = '#fffc';
+    context.shadowColor = '#000a';
+    context.shadowBlur = size/3;
+    context.fillText('Austin Grackle   Map data © OpenStreetMap contributors', w - size, h - size);
+    canvas.toBlob(blob=>
+    {
+        const d = new Date, two = (n)=> String(n).padStart(2, '0');
+        saveDataURL(URL.createObjectURL(blob), `austin-grackle-${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}-${
+            two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.png`, 9000);
+    });
+}
+
+// the time of day slider and the picture button; what happens on them is kept from the engine, which would steer by it
 const dayPanel = document.getElementById('day'), daySlider = dayPanel.querySelector('input');
+const pictureButton = document.getElementById('picture');
+pictureButton.addEventListener('click', ()=> { pictureWanted = true; pictureButton.blur(); });
 daySlider.value = setting('t', 26.3);
 daySlider.addEventListener('input', ()=> setTimeOfDay(+daySlider.value));
 daySlider.addEventListener('change', ()=> daySlider.blur());
 for (const name of ['mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown'])
-    dayPanel.addEventListener(name, event=> event.stopPropagation());
-dayPanel.addEventListener('mouseenter', ()=> onPanel = true);
-dayPanel.addEventListener('mouseleave', ()=> onPanel = false);
+    for (const panel of [dayPanel, pictureButton]) panel.addEventListener(name, event=> event.stopPropagation());
+for (const panel of [dayPanel, pictureButton])
+{
+    panel.addEventListener('mouseenter', ()=> onPanel = true);
+    panel.addEventListener('mouseleave', ()=> onPanel = false);
+}
 
 function gameUpdatePost()
 {
@@ -103,6 +132,7 @@ function gameRender() {}
 
 function gameRenderPost()
 {
+    pictureWanted && cityReady && savePicture();
     if (settings.has('stats'))
         drawTextScreen(`${frameRateShown()} fps`, vec2(60, 24), 22, WHITE, 4, BLACK);
 }

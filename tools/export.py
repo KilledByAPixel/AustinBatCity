@@ -149,6 +149,90 @@ def landmarks():
     print("landmarks", len(row), "points", len(index) // 3, "triangles")
 
 
+def bridges(G, lake, gx, gy, z):
+    """The simple bridges, ribbons of sections with four points each: left and right on top, right and left below.
+    The map says little of how high they are, so each gets ends that lie on the street, on banks clear of the water."""
+    from scipy.interpolate import RegularGridInterpolator
+    from scipy.spatial import cKDTree
+    import shapely
+    grid = RegularGridInterpolator((gy, gx), z, bounds_error=False, fill_value=0)
+    land = lambda p: grid(np.atleast_2d(p)[:, ::-1])
+    WV, WT = G["water_v"], G["water_t"].astype(np.int64)
+    water, level = shapely.STRtree(shapely.polygons(WV[WT][:, :, :2])), WV[WT][:, :, 2].mean(1) - lake
+    def wet(p):                         # the water's height within 3 m of each point, or far below
+        out = np.full(len(p), -99.0)
+        i, t = water.query(shapely.points(p), predicate="dwithin", distance=3)
+        np.maximum.at(out, i, level[t]); return out
+    ease = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1))
+
+    # find the ribbons and the piers among the film's points
+    V, F = G["bridge_v"].copy(), G["bridge_f"]; V[:, 2] -= lake
+    V = V.reshape(-1, 4, 3); sec = np.sort(F // 4, 1); joined = np.zeros(len(V), bool)
+    joined[sec[sec[:, 3] == sec[:, 0] + 1, 0]] = True
+    first = np.flatnonzero(np.r_[True, ~joined[:-1]]); last = np.flatnonzero(~joined)
+    a, b = G["bridge"]; L = np.hypot(*(b - a)); d = (b - a) / L       # the Congress bridge is a landmark, with its own street
+    def congress(p):
+        q = p - a
+        return (np.abs(q @ (-d[1], d[0])) < 15) & (q @ d > -14) & (q @ d < L + 14)
+    ribbons, piers = [], []
+    for f, l in zip(first, last):
+        B = V[f:l + 1]; P = B[:, :2, :2].mean(1)
+        if congress(P).mean() > .3:
+            continue
+        if B[0, 0, 2] - B[0, 2, 2] < 1:
+            piers.append(B); continue
+        half = np.hypot(*(B[0, 0, :2] - B[0, 1, :2])) / 2; s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+        if s[-1] < 2:
+            continue
+        ribbons.append(dict(P=P, z=B[:, 0, 2], half=half, s=s))
+    # bridges come in pieces: ends that meet another's end stay, and so do those that join the side of a high one
+    ends = np.array([p for r in ribbons for p in (r["P"][0], r["P"][-1])]); near = cKDTree(ends)
+    who = np.concatenate([[i] * (int(r["s"][-1] / 3) + 2) for i, r in enumerate(ribbons)])
+    line = np.concatenate([np.c_[[np.interp(np.linspace(0, r["s"][-1], int(r["s"][-1] / 3) + 2), r["s"], c) for c in (*r["P"].T, r["z"])]].T for r in ribbons])
+    lines = cKDTree(line[:, :2]); high = line[:, 2] - land(line[:, :2])
+    VO, FO, tops, no, moved = [], [], [], 0, []
+    for i, r in enumerate(ribbons):
+        P, s, h, half = r["P"], r["s"], r["z"], r["half"]
+        free = [len(near.query_ball_point(p, 2)) < 2 for p in (P[0], P[-1])]
+        for e, p in enumerate((P[0], P[-1])):
+            if free[e]:
+                o = [k for k in lines.query_ball_point(p, 12) if who[k] != i and high[k] > 2.5 and np.hypot(*(line[k, :2] - p)) < ribbons[who[k]]["half"]]
+                if o: free[e] = False
+        n = max(2, int(s[-1] / 6) + 1); u = np.linspace(0, s[-1], n)
+        P, h = np.c_[np.interp(u, s, P[:, 0]), np.interp(u, s, P[:, 1])], np.interp(u, s, h)
+        under = wet(P).max()
+        if under > -50:                 # on from the water's edge to where the bank is above it
+            for e in (0, 1):
+                if not free[e]: continue
+                p, t = (P[0], P[0] - P[1]) if e == 0 else (P[-1], P[-1] - P[-2]); t = t / max(np.hypot(*t), 1e-6)
+                more = p + t * np.arange(4, 45, 4)[:, None]; g = np.r_[land(p), land(more)]; ok = np.flatnonzero(g > under + .5)
+                if len(ok) and ok[0]:
+                    more = more[:ok[0]]
+                    P, h = (np.r_[more[::-1], P], np.r_[[h[0]] * len(more), h]) if e == 0 else (np.r_[P, more], np.r_[h, [h[-1]] * len(more)])
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; T = np.gradient(P, axis=0); T /= np.maximum(np.hypot(*T.T)[:, None], 1e-6)
+        side = np.c_[-T[:, 1], T[:, 0]] * half; S = [P + side, P - side]
+        g = [land(q) + .1 for q in S]; w = np.maximum(wet(P), np.maximum(wet(S[0]), wet(S[1]))) + .9; zz, low = [], []
+        for k in (0, 1):
+            y = h.copy(); close = np.zeros(len(P))
+            for e, far in ((0, s), (-1, s[-1] - s)):
+                if free[e]:
+                    gap = g[k][e] - h[e]; reach = min(s[-1], np.clip(abs(gap) * 12, 25, 90))
+                    y += gap * (1 - ease(far / reach)); close = np.maximum(close, far < 25)
+            y = np.maximum(np.maximum(y, g[k]), w); zz.append(y)
+            low.append(np.where((close > 0) & (y - g[k] < 5) & (w < -50), np.minimum(y - 1.4, g[k] - 1), y - 1.4))
+        VO.append(np.stack([np.c_[S[0], zz[0]], np.c_[S[1], zz[1]], np.c_[S[1], low[1]], np.c_[S[0], low[0]]], 1).reshape(-1, 3))
+        m = np.arange(len(P) - 1)[:, None] * 4 + no
+        FO += [m + q for q in ([0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7])] + [np.array([[0, 1, 2, 3]]) + no, np.array([[0, 1, 2, 3]]) + no + 4 * (len(P) - 1)]
+        no += 4 * len(P); tops.append(np.c_[P, np.minimum(*zz)]); moved.append(sum(free))
+    tops = np.concatenate(tops); under = cKDTree(tops[:, :2])
+    for B in piers:
+        B = B.reshape(-1, 3); t = tops[under.query(B[:, :2].mean(0))[1], 2] - 1.2; B[:, 2] = np.minimum(B[:, 2], t)
+        if np.ptp(B[:, 2]) > 1:
+            VO.append(B); FO.append(np.array([[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) + no); no += 8
+    print("bridges", len(ribbons), "loose ends set down", sum(moved), "piers", len(piers))
+    return np.concatenate(VO), np.concatenate(FO)
+
+
 def ground():
     G = np.load(RD / "ground.npz"); lake = float(G["lake"])
     gx, gy, Z = G["gx"], G["gy"], G["z"] - lake
@@ -160,13 +244,8 @@ def ground():
     ix, iy = pick(gx), pick(gy)
     z = q(Z[np.ix_(iy, ix)], .1, np.int32)
     wv, wt = G["water_v"], G["water_t"].astype(np.int64)
-    # the other bridges as plain decks; what the map has at the Congress bridge is part of its own model
-    bv, bf = G["bridge_v"].copy(), G["bridge_f"]; bv[:, 2] -= lake
-    a, b = G["bridge"]; L = np.hypot(*(b - a)); d = (b - a) / L; r = bv[:, :2] - a
-    inside = (np.abs(r @ (-d[1], d[0])) < 15) & (r @ d > -14) & (r @ d < L + 14)
-    bf = bf[~inside[bf].any(1)]
-    used, bf = np.unique(bf, return_inverse=True); bv = bv[used]; bf = bf.reshape(-1, 4)
-    print("terrain", z.shape, "water", len(wv), "decks", len(bv), "Congress bridge length", round(L, 1))
+    bv, bf = bridges(G, lake, gx[ix], gy[iy], z * .1)
+    print("terrain", z.shape, "water", len(wv), "decks", len(bv))
     save("ground.bin", dict(
         gx=(q(gx[ix], .5, np.int32), .5, True), gy=(q(gy[iy], .5, np.int32), .5, True), height=(z, .1, True),
         waterX=(q(wv[:, 0], .25, np.int32), .25, True), waterY=(q(wv[:, 1], .25, np.int32), .25, True), waterZ=(q(wv[:, 2] - lake, .1, np.int32), .1, True), waterTris=(wt, 1, True),
@@ -195,6 +274,9 @@ def photos(only="cba"):
             im = im.resize((px, px), Image.LANCZOS)
         if k == "c":                   # its alpha holds the streets, kept above half so no color is lost under it
             road = Image.open(RD / "ground_c.png").getchannel("R").resize((px, px), Image.BOX)
+            im.putalpha(road.point(lambda v: 255 - v // 2))
+        if k == "b":                   # the same for the city around, drawn full wherever there is a street, so none is lost in the shrinking
+            road = Image.open(RD / "ground_b.png").getchannel("R").point(lambda v: 255 if v > 85 else v * 3).resize((px, px), Image.BOX)
             im.putalpha(road.point(lambda v: 255 - v // 2))
         im.save(OUT / f"photo_{k}.webp", quality=quality, alpha_quality=60, method=4)
         print(f"photo_{k}.webp {(OUT / f'photo_{k}.webp').stat().st_size / 1024:12.0f} KB", flush=True)

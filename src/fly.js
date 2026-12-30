@@ -1,5 +1,5 @@
 // Two ways to move: gliding, always drifting forward and steered by where the mouse is, and direct, where the camera
-// stays put until it is moved; a click or the space bar switches between them. Buildings do not stop you
+// stays put until it is moved; a click, the space bar or Escape switches between them. Buildings do not stop you
 'use strict';
 
 const flyer = {pos: vec3(-250, 95, 2350), yaw: .12, pitch: 0, roll: 0, speed: 45, steer: vec2(), move: vec3(),
@@ -19,15 +19,15 @@ function setGliding(gliding)
     showHelp();
 }
 
-// a click is short and stays in place, holding and dragging looks around
+// a click is short, and stays in place when dragging would look around; holding is something else
 function updateClicks()
 {
-    if (keyWasPressed('Space')) return setGliding(!flyer.gliding);
+    if (keyWasPressed('Space') || keyWasPressed('Escape')) return setGliding(!flyer.gliding);
     if (mouseWasPressed(0)) press = {pos: mousePosScreen.copy(), last: mousePosScreen.copy(), time: performance.now(), far: 0};
     if (press) press.far = max(press.far, mousePosScreen.distance(press.pos));
     if (mouseWasReleased(0) && press)
     {
-        const click = press.far < 6 && performance.now() - press.time < 350;
+        const click = (press.far < 6 || flyer.gliding && !touching) && performance.now() - press.time < 300;
         press = undefined;
         click && setGliding(!flyer.gliding);
     }
@@ -52,7 +52,9 @@ function steerInput()
 function updateFlight(dt)
 {
     const f = flyer, p = f.pos, exp = Math.exp, ease = (rate)=> 1 - exp(-rate*dt);
-    const fast = keyIsDown('ShiftLeft') || keyIsDown('ShiftRight') ? 3.2 : 1;
+    // while gliding the left button goes faster and the right one slower
+    const buttons = f.gliding && !touching && !onPanel, slow = buttons && mouseIsDown(2);
+    const fast = slow ? .2 : keyIsDown('ShiftLeft') || keyIsDown('ShiftRight') || buttons && mouseIsDown(0) ? 3.2 : 1;
     const height = max(0, p.y - groundHeight(p.x, p.z));
     updateClicks();
 
@@ -64,7 +66,7 @@ function updateFlight(dt)
         f.pitch = lerp(f.pitch, f.steer.y*(f.steer.y < 0 ? 1.15 : .85), ease(2.6));
         f.roll = lerp(f.roll, -f.steer.x*.55, ease(3));
         // faster up high, where the city passes slowly, and a dive gains some speed
-        f.speed = lerp(f.speed, clamp(26 + height*.24, 26, 330)*(1 - sin(f.pitch)*.35)*fast, ease(1.6));
+        f.speed = lerp(f.speed, clamp(26 + height*.24, 26, 330)*(1 - sin(f.pitch)*.35)*fast, ease(slow ? 3 : 1.6));
         const c = cos(f.pitch)*f.speed*dt;
         p.x -= sin(f.yaw)*c;
         p.z -= cos(f.yaw)*c;
@@ -72,10 +74,10 @@ function updateFlight(dt)
     }
     else
     {
-        // drag the view around: what is under the mouse stays under it
+        // the view turns the way the mouse is dragged, but a finger holds on to what is under it
         if (press)
         {
-            const drag = mousePosScreen.subtract(press.last), scale = render3D.camera.fov/mainCanvasSize.y;
+            const drag = mousePosScreen.subtract(press.last), scale = render3D.camera.fov/mainCanvasSize.y*(touching ? 1 : -1.6);
             press.last = mousePosScreen.copy();
             f.yaw += drag.x*scale;
             f.pitch = clamp(f.pitch + drag.y*scale, -1.55, 1.55);
