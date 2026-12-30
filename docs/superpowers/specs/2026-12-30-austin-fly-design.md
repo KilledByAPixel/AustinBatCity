@@ -61,3 +61,19 @@ The whole city, then time of day with lit windows, jump to landmarks, and bats a
 - `data/`: derived from OpenStreetMap, so the building, road and water files are shared under ODbL with their own licence file.
 - Visible on the page: "© OpenStreetMap contributors" with a link, City of Austin, USGS/USDA NAIP, SRTM.
 - No GitHub repo, push or publishing until Frank says so.
+
+## What the test measured (2026-12-30)
+
+Visible Chrome window, 1920x1080, RTX 2070 SUPER, i7-3770, a 24 second flight through downtown and up over the city.
+Other programs kept the processor at 30 to 97% throughout, so these are low estimates; a run on an idle PC is still to do.
+
+| | 9 km around downtown | whole city |
+|---|---|---|
+| Download, all in | 10.1 MB | 14.0 MB |
+| Frame rate, screen limit off | 151 | 112 |
+| Frame rate at 60 Hz, final version, PC busy | 58.1 and 58.9 | 59.4 and 57.5 |
+| Slowest 1% of frames in those runs | 47 and 25 ms | 28 and 35 ms |
+
+An earlier version ran downtown at 59.9 with the slowest 1% at 20 ms, when the PC was less busy.
+The limit was never the graphics card but about 2,750 map tiles handled one by one by the engine; they are now drawn as two
+objects, which took the whole city from 72 to 112.
