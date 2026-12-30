@@ -2,7 +2,7 @@
 
 Fly over a 3D Austin, Texas, in the browser, like one of the grackles that own the place. Made from open map data with [LittleJS](https://github.com/KilledByAPixel/LittleJS).
 
-There are two ways to move, and a click, the space bar or Escape switches between them:
+There are two ways to move, and the space bar or Escape switches between them, or a tap on a touch screen:
 
 - **Gliding**: you drift forward and the mouse steers. Hold the left button to go faster and the right one to go slower.
   You also go faster the higher you are.

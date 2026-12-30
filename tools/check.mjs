@@ -229,7 +229,9 @@ nearScale = 1 + i*.031;
         hands.shift = await hold('ShiftLeft', 'Shift', 16, 1500);
         const button = async (button, buttons)=> { await mouse('mousePressed', 960, 540, {button, buttons, clickCount: 1}); await sleep(1500); const s = await state(); await mouse('mouseReleased', 960, 540, {button, clickCount: 1}); return s; };
         await sleep(2500); hands.cruise = await state(); hands.leftFaster = await button('left', 1); await sleep(2500); hands.rightSlower = await button('right', 2); await sleep(300); hands.stillGliding = await state();
-        await click(960, 540); await sleep(900); hands.clickStops = await state();
+        await sleep(2000); hands.beforeTap = await state(); await click(960, 540); hands.tapFaster = await state(); await sleep(900); hands.afterTap = await state();
+        await key('rawKeyDown', 'Space', ' ', 32); await sleep(60); await key('keyUp', 'Space', ' ', 32); await sleep(900); hands.spaceStops = await state();
+        await click(960, 540); await sleep(300); hands.clickStaysStopped = await state();
         await mouse('mouseMoved', 200, 900); await sleep(900); hands.mouseLeavesItAlone = await state(); await shot('hands_direct');
         await mouse('mousePressed', 900, 500, {button: 'left', buttons: 1, clickCount: 1});
         for (let i = 1; i <= 10; ++i) { await mouse('mouseMoved', 900 + i*30, 500 + i*8, {button: 'left', buttons: 1}); await sleep(30); }

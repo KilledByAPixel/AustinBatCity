@@ -1,5 +1,6 @@
 // Two ways to move: gliding, always drifting forward and steered by where the mouse is, and direct, where the camera
-// stays put until it is moved; a click, the space bar or Escape switches between them. Buildings do not stop you
+// stays put until it is moved; the space bar or Escape switches between them, or a tap on a touch screen, which has no
+// keys. Buildings do not stop you
 'use strict';
 
 const flyer = {pos: vec3(-250, 95, 2350), yaw: .12, pitch: 0, roll: 0, speed: 45, steer: vec2(), move: vec3(),
@@ -19,17 +20,16 @@ function setGliding(gliding)
     showHelp();
 }
 
-// a click is short, and stays in place when dragging would look around; holding is something else
-function updateClicks()
+function updateButtons()
 {
     if (keyWasPressed('Space') || keyWasPressed('Escape')) return setGliding(!flyer.gliding);
     if (mouseWasPressed(0)) press = {pos: mousePosScreen.copy(), last: mousePosScreen.copy(), time: performance.now(), far: 0};
     if (press) press.far = max(press.far, mousePosScreen.distance(press.pos));
     if (mouseWasReleased(0) && press)
     {
-        const click = (press.far < 6 || flyer.gliding && !touching) && performance.now() - press.time < 300;
+        const tap = touching && press.far < 6 && performance.now() - press.time < 300;
         press = undefined;
-        click && setGliding(!flyer.gliding);
+        tap && setGliding(!flyer.gliding);
     }
 }
 
@@ -52,11 +52,11 @@ function steerInput()
 function updateFlight(dt)
 {
     const f = flyer, p = f.pos, exp = Math.exp, ease = (rate)=> 1 - exp(-rate*dt);
-    // while gliding the left button goes faster and the right one slower
+    // while gliding the left button goes faster and the right one slower, for as long as they are held
     const buttons = f.gliding && !touching && !onPanel, slow = buttons && mouseIsDown(2);
     const fast = slow ? .2 : keyIsDown('ShiftLeft') || keyIsDown('ShiftRight') || buttons && mouseIsDown(0) ? 3.2 : 1;
     const height = max(0, p.y - groundHeight(p.x, p.z));
-    updateClicks();
+    updateButtons();
 
     if (f.gliding)
     {

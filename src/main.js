@@ -69,8 +69,8 @@ function gameUpdate()
 
 // the title leaves once someone is flying, the help for each way to move shows for a while when it changes
 const help = document.getElementById('help'), helpTexts = {
-    glide: 'Move the mouse to steer. Hold the left button to go faster, the right one to go slower. Click to stop and look around.',
-    direct: 'Drag to look, W A S D to move, Q and E for down and up, wheel to go forward and back. P saves a picture. Click to glide.'};
+    glide: 'Move the mouse to steer. Hold the left button to go faster, the right one to go slower. Space or Escape to stop and look around.',
+    direct: 'Drag to look, W A S D to move, Q and E for down and up, wheel to go forward and back. P saves a picture. Space or Escape to glide.'};
 let helpTimer;
 function introSeen() { intro.classList.contains('gone') || (intro.classList.add('gone'), showHelp()); }
 function showHelp()
