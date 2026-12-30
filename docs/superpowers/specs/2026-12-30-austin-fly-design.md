@@ -1,4 +1,6 @@
-# Austin Fly: design
+# Austin Grackle: design
+
+Called Austin Fly until 2026-12-30.
 
 2026-12-30. Name, flying style, desktop first and the later extras were chosen by Frank. Everything marked *(my call)* was decided by Claude and is open to change.
 

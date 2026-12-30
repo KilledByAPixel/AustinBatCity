@@ -1,6 +1,6 @@
-# Austin Fly
+# Austin Grackle
 
-Glide over a 3D Austin, Texas, in the browser. Made from open map data with [LittleJS](https://github.com/KilledByAPixel/LittleJS).
+Fly over a 3D Austin, Texas, in the browser, like one of the grackles that own the place. Made from open map data with [LittleJS](https://github.com/KilledByAPixel/LittleJS).
 
 There are two ways to move, and a click or the space bar switches between them:
 

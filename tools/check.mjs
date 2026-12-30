@@ -14,7 +14,7 @@ import {tmpdir} from 'node:os';
 const args = process.argv.slice(2), has = (n)=> args.includes('--' + n);
 const arg = (n, value)=> has(n) ? args[args.indexOf('--' + n) + 1] : value;
 const root = resolve(import.meta.dirname, '..'), out = join(root, 'shots'), name = arg('name', 'view');
-const profile = join(arg('temp', tmpdir()), 'austin-fly-chrome-' + process.pid);
+const profile = join(arg('temp', tmpdir()), 'austin-grackle-chrome-' + process.pid);
 const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
 // x, height, z, yaw, pitch

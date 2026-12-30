@@ -1,4 +1,4 @@
-// Austin Fly: glide over a 3D Austin made from open map data
+// Austin Grackle: glide over a 3D Austin made from open map data
 // Settings in the address, like ?radius=40&t=30
 //   radius  how far out simple buildings load, in kilometers, 4 to 40, the whole city
 //   t       time of day on the film's clock, from 0, morning, through 26, late afternoon, to 45, night
