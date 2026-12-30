@@ -26,3 +26,16 @@ footer a { color: inherit; }
     font-size: 13px; opacity: .8; transition: opacity .2s; text-shadow: 0 1px 3px #0009; }
 #day:hover, #day:focus-within { opacity: 1; }
 #day input { width: 190px; height: 22px; margin: 0; accent-color: #ffb45e; cursor: pointer; }
+
+/* in a smaller window the controls go above the credits, which have to stay readable */
+@media (max-width: 1340px) {
+    #day { bottom: 32px; }
+    #picture { bottom: 33px; }
+    #help { bottom: 78px; }
+    footer { right: 12px; }
+}
+@media (max-width: 520px) {
+    #picture { right: 16px; bottom: 66px; }
+    #day { bottom: 38px; }
+    #help { bottom: 104px; }
+}
