@@ -1,6 +1,6 @@
-# Austin Grackle: design
+# Austin Bat City: design
 
-Called Austin Fly until 2026-12-30.
+Called Austin Fly until 2026-12-30, then Austin Grackle until 2026-12-31.
 
 2026-12-30. Name, flying style, desktop first and the later extras were chosen by Frank. Everything marked *(my call)* was decided by Claude and is open to change.
 

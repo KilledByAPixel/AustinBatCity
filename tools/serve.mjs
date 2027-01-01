@@ -28,5 +28,5 @@ export async function serve(port=0)
 if (process.argv[1] && resolve(process.argv[1]) == fileURLToPath(import.meta.url))
 {
     const server = await serve(parseInt(process.argv[2]) || 8126);
-    console.log(`Austin Grackle: http://localhost:${server.address().port}`);
+    console.log(`Austin Bat City: http://localhost:${server.address().port}`);
 }

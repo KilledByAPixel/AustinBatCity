@@ -1,4 +1,4 @@
-// Austin Grackle: glide over a 3D Austin made from open map data
+// Austin Bat City: glide over a 3D Austin made from open map data
 // Settings in the address, like ?radius=40&t=30
 //   radius  how far out simple buildings load, in kilometers, 4 to 40, the whole city
 //   t       time of day on the film's clock, from 0, morning, through 26, late afternoon, to 45, night
@@ -96,11 +96,11 @@ function savePicture()
     context.fillStyle = '#fffc';
     context.shadowColor = '#000a';
     context.shadowBlur = size/3;
-    context.fillText('Austin Grackle   Map data © OpenStreetMap contributors', w - size, h - size);
+    context.fillText('Austin Bat City   Map data © OpenStreetMap contributors', w - size, h - size);
     canvas.toBlob(blob=>
     {
         const d = new Date, two = (n)=> String(n).padStart(2, '0');
-        saveDataURL(URL.createObjectURL(blob), `austin-grackle-${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}-${
+        saveDataURL(URL.createObjectURL(blob), `austin-bat-city-${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}-${
             two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.png`, 9000);
     });
 }

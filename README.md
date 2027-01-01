@@ -1,11 +1,11 @@
-# Austin Grackle
+# Austin Bat City
 
-**[Play it in your browser](https://killedbyapixel.github.io/AustinGrackle/)**
+**[Play it in your browser](https://killedbyapixel.github.io/AustinBatCity/)**
 
-[![Downtown Austin at dusk, seen from over the river](docs/preview.jpg)](https://killedbyapixel.github.io/AustinGrackle/)
+[![Downtown Austin at dusk, seen from over the river](docs/preview.jpg)](https://killedbyapixel.github.io/AustinBatCity/)
 
-Fly over all of Austin, Texas, like one of the grackles that own the place. Swoop between the towers downtown, slip under
-the Congress Avenue bridge, circle the Capitol, or head for the hills and watch the lights come on at dusk.
+Fly over all of Austin, Texas, like one of the bats that live under the Congress Avenue bridge. Swoop between the towers
+downtown, slip under the bridge, circle the Capitol, or head for the hills and watch the lights come on at dusk.
 
 It's free, there is nothing to install, and there is no score and no way to crash. It works best on a computer with a mouse.
 
