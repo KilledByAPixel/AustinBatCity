@@ -337,8 +337,8 @@ function buildLandmarks(data)
         for (let v = low; v <= high; ++v)
             meshWriteVertex(floats, ints, (v - low)*RENDER3D_VERTEX_FLOATS,
                 data.x[v] - origin.x, data.z[v], -data.y[v] - origin.z, data.nx[v], data.nz[v], -data.ny[v],
-                data.metal[v], part.z, part.name == 'bridge' && data.nz[v] > .9 && abs(data.z[v] - 10.3) < .05 ? asphalt :
-                    new Color(data.r[v], data.g[v], data.b[v], data.win[v]).rgbaInt());
+                data.metal[v] + 2*round(data.glow[v]*50), part.z, part.name == 'bridge' && data.nz[v] > .9 && abs(data.z[v] - 10.3) < .05 ? asphalt :
+                    new Color(data.r[v], data.g[v], data.b[v], (data.win[v] + 2*data.tint[v])/255).rgbaInt());
         const mesh = new Mesh().setVertexData(floats, slice.map(v=> v - low));
         mesh.doubleSided = true;
         addSurface(origin, mesh, landmarkShader, 1);

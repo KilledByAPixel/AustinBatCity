@@ -38,6 +38,10 @@ const allViews = {
     river:    [-2300, 40, 950, -1.35, 0],
     high:     [600, 1400, 3800, .25, -.42],
     campus:   [420, 150, -500, .4, -.12],
+    tower:    [250, 95, -1090, .675, -.06],
+    stadium:  [600, 130, -800, -.614, -.35],
+    field:    [690, 105, -1230, -2.884, -.27],
+    belfry:   [40, 130, -1225, -.794, -.08],
     west:     [2500, 400, -1500, 1.35, -.12],
 };
 const size = arg('size', '1920x1080').split('x').map(Number);
@@ -179,7 +183,7 @@ try
         // the same picture with the depth buffer starting a little further out each time: the only thing that can change
         // is which of two surfaces in the same place is in front, and those flicker in flight
         report.flicker = {};
-        for (const [name, v] of Object.entries({roofs: [-420, 170, 1250, -.5, -.6], congress: [-330, 190, 1500, -.31, -.28], downtown: [-900, 260, 1700, -.7, -.2], far: [-1800, 420, 3600, -.45, -.14], capitol: [-75, 160, 900, -.31, -.12], west: [2500, 400, -1500, 1.35, -.12]}))
+        for (const [name, v] of Object.entries({roofs: [-420, 170, 1250, -.5, -.6], congress: [-330, 190, 1500, -.31, -.28], downtown: [-900, 260, 1700, -.7, -.2], far: [-1800, 420, 3600, -.45, -.14], capitol: [-75, 160, 900, -.31, -.12], west: [2500, 400, -1500, 1.35, -.12], stadium: [420, 230, -560, -.63, -.35]}))
         {
             const [count, picture] = await run(`(async ()=>
             {

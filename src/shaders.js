@@ -261,22 +261,56 @@ const downtownShader = makeShader(cityCode, 'flat out vec4 vInfo;flat out vec2 v
     vertexColor = vec4(1);`);
 
 ///////////////////////////////////////////////////////////////////////////////
-// landmarks: colored points with real normals, t is how metallic it is and the height of its ground
+// landmarks: colored points with real normals, t.y is the height of its ground
+// t.x is how metallic it is plus 2 for every 1/50 of its own light, the color's alpha is whether it has windows plus
+// 2 for every kind of light: 0 warm, 1 the UT Tower's floodlights, 2 white, 3 turf, 4 burnt orange, 5 the windows lit when
+// the tower is orange, 6 those lit until then, 7 a crowd in its seats
 
 const landmarkShader = makeShader(`
 in vec4 vCol;
 in vec2 vMat;
+flat in vec3 vLit; // windows, kind of light, brightness
 void mainImage(out vec4 c, vec2 uv)
 {
     vec3 n = normalize(N), col = vCol.rgb*vCol.rgb, e = normalize(P - cameraPos);
     if (dot(n, e) > 0.) n = -n;
     float metal = vMat.x, win = 0., hsh = 0.;
-    if (vCol.a > .5 && abs(n.y) < .5)
+    if (vLit.x > .5 && abs(n.y) < .5)
     {
         vec3 f = aFlatNormal();
         float u = (P.x*f.z - P.z*f.x)/3.1, v = (P.y - vMat.y)/3.55;
         win = aBand(fract(u) - .5, .4, fwidth(u))*aBand(fract(v) - .5, .36, fwidth(v));
         hsh = aWhite(vec3(floor(u), floor(v), 3.));
+    }
+    float kind = vLit.y, up = P.y - vMat.y, tower = smoothstep(.5, .95, uNight), show = 1.;
+    vec3 lamp = vec3(1,.74,.46);
+    if (kind == 1.)
+    {
+        lamp = mix(vec3(1,.66,.34), vec3(1,.165,0), tower);
+        float side = (max(n.x*.62 + n.z*.3, 0.) + .42)*(1. - max(up - 18., 0.)/50.*.45);
+        show = (tower*1.35 + .25)*max(side, step(67.5, up)*.85);
+    }
+    else if (kind == 2.) lamp = vec3(.42,.41,.4);
+    else if (kind == 3.)
+    {
+        lamp = vec3(.1,.34,.05);
+        float worn = mix(.5, aFbm(P.xz*.45, 4), 1. - smoothstep(.5, 2., length(fwidth(P.xz)))) + .5;
+        show = worn;
+        col *= worn;
+    }
+    else if (kind == 4.) lamp = vec3(1,.22,.015);
+    else if (kind == 5.) { lamp = vec3(.72,.88,1); show = tower; }
+    else if (kind == 6.) show = 1. - tower;
+    else if (kind == 7.)
+    {
+        // a person to a seat; from far away, where they are smaller than a pixel, their average
+        vec3 q = vec3(P.xz/.95, up/.62);
+        float who = aWhite(floor(q)), far = smoothstep(.4, 1.3, max(length(fwidth(q.xy)), fwidth(q.z)));
+        lamp = who < .22 ? vec3(.03,.025,.03) : who < .66 ? vec3(.66,.155,.004) : who < .76 ? vec3(.8,.3,.06) :
+            who < .9 ? vec3(.62,.58,.54) : who < .96 ? vec3(.26,.15,.1) : vec3(.1,.13,.26);
+        lamp = mix(lamp, vec3(.48,.2,.11), far);
+        col = lamp;
+        show = 1. - up/60.*.45;
     }
     float sh = aShadow();
     vec3 r = reflect(e, n);
@@ -286,8 +320,12 @@ void mainImage(out vec4 c, vec2 uv)
     vec3 lit = mix(col*light, sky*mix(col*2.2, vec3(1), fresnel), metal*.8);
     vec3 glass = vec3(.03,.045,.06)*light + sky*mix(.25 + metal*.3, 1., fresnel);
     glass += vec3(1,.66,.34)*uDusk*step(.72, hsh);
-    c = aFinish(aHaze(mix(lit, glass, win)));
-}`, 'out vec4 vCol;out vec2 vMat;', 'vCol = c; vMat = t; vertexColor = vec4(1);');
+    c = aFinish(aHaze(mix(lit, glass, win) + lamp*vLit.z*show*uDusk*1.25));
+}`, 'out vec4 vCol;out vec2 vMat;flat out vec3 vLit;', `
+    float light = floor(t.x/2.), kind = floor(c.a*255. + .5), up = pos.y - t.y;
+    vLit = vec3(mod(kind, 2.), floor(kind/2.), light/50.);
+    vCol = c; vMat = vec2(t.x - light*2., t.y); vertexColor = vec4(1);
+    if (kind > 3. && up < 1.) pull = max(up - .8, 0.)*.007; /* the paint on the field lies in thin layers */`);
 
 ///////////////////////////////////////////////////////////////////////////////
 // the ground: three aerial photos, sharper toward downtown; the engine's color, glow and normal map slots hold them

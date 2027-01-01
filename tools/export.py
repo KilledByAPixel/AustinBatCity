@@ -122,11 +122,14 @@ def split_normals(V, faces, sharp=math.cos(math.radians(32))):
     return P.reshape(-1, 3), N
 
 
+LIT = ("ut_tower", "stadium")       # landmarks that bring their own night lights: how bright each part is, and its kind of light
+
+
 def landmarks():
     sys.path[:0] = [str(FILM / "kit"), str(RD)]
     import landmarks as LM
     sites = json.loads((RD / "sites.json").read_text())
-    P, N, C, M, parts, total = [], [], [], [], [], 0
+    P, N, C, M, L, parts, total = [], [], [], [], [], [], 0
     for key, st in sites.items():
         c, s = math.cos(st["rot"]), math.sin(st["rot"]); R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]); n0 = total
         for part in LM.LANDMARKS[key]():
@@ -134,9 +137,10 @@ def landmarks():
             P.append(v @ R.T + (st["x"], st["y"], st["z"])); N.append(n @ R.T)
             C.append(np.tile([*np.sqrt(np.clip(part["col"], 0, 1)), 1.0 if part["win"] else 0.0], (len(v), 1)))
             M.append(np.full(len(v), part["metal"])); total += len(v)
+            L.append(np.tile([part["glow"], part["tint"]] if key in LIT else [0, 0], (len(v), 1)))
         parts.append(dict(name=key, start=n0, count=total - n0, **{k: round(st[k], 4) for k in ("x", "y", "z", "rot")}))
-    P, N, C, M = map(np.concatenate, (P, N, C, M))
-    row = np.c_[q(P, .02, np.int64), q(N, 1 / 127, np.int64), q(C, 1 / 255, np.int64), q(M, 1 / 255, np.int64)]
+    P, N, C, M, L = map(np.concatenate, (P, N, C, M, L))
+    row = np.c_[q(P, .02, np.int64), q(N, 1 / 127, np.int64), q(C, 1 / 255, np.int64), q(M, 1 / 255, np.int64), q(L, (.02, 1), np.int64)]
     # weld what is the same in every number, keeping the order and the landmarks apart
     who = np.repeat(np.arange(len(parts)), [p["count"] for p in parts])
     _, first, inv = np.unique(np.c_[who, row], axis=0, return_index=True, return_inverse=True)
@@ -145,7 +149,8 @@ def landmarks():
         x=(row[:, 0], .02, True), y=(row[:, 1], .02, True), z=(row[:, 2], .02, True),
         **{k: (row[:, 3 + i].astype(np.int8), 1 / 127, False) for i, k in enumerate(("nx", "ny", "nz"))},
         **{k: (row[:, 6 + i].astype(np.uint8), 1 / 255, False) for i, k in enumerate(("r", "g", "b", "win"))},
-        metal=(row[:, 10].astype(np.uint8), 1 / 255, False), index=(index, 1, True)), parts=parts)
+        metal=(row[:, 10].astype(np.uint8), 1 / 255, False), glow=(row[:, 11].astype(np.uint8), .02, False),
+        tint=(row[:, 12].astype(np.uint8), 1, False), index=(index, 1, True)), parts=parts)
     print("landmarks", len(row), "points", len(index) // 3, "triangles")
 
 
