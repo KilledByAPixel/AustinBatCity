@@ -183,7 +183,7 @@ try
         // the same picture with the depth buffer starting a little further out each time: the only thing that can change
         // is which of two surfaces in the same place is in front, and those flicker in flight
         report.flicker = {};
-        for (const [name, v] of Object.entries({roofs: [-420, 170, 1250, -.5, -.6], congress: [-330, 190, 1500, -.31, -.28], downtown: [-900, 260, 1700, -.7, -.2], far: [-1800, 420, 3600, -.45, -.14], capitol: [-75, 160, 900, -.31, -.12], west: [2500, 400, -1500, 1.35, -.12], stadium: [420, 230, -560, -.63, -.35]}))
+        for (const [name, v] of Object.entries({roofs: [-420, 170, 1250, -.5, -.6], congress: [-330, 190, 1500, -.31, -.28], downtown: [-900, 260, 1700, -.7, -.2], far: [-1800, 420, 3600, -.45, -.14], capitol: [-75, 160, 900, -.31, -.12], west: [2500, 400, -1500, 1.35, -.12], stadium: [420, 230, -560, -.63, -.35], tower: [250, 95, -1090, .675, -.06]}))
         {
             const [count, picture] = await run(`(async ()=>
             {

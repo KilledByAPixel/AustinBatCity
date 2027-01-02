@@ -32,7 +32,7 @@ async function gameInit()
 
     // everything downloads at once, and is built as the engine waits
     const start = performance.now();
-    const load = [loadBin('ground.bin'), loadBin('downtown.bin'), loadBin('landmarks.bin?2'),
+    const load = [loadBin('ground.bin'), loadBin('downtown.bin'), loadBin('landmarks.bin?3'),
         Promise.all(ringFiles.map(i=> loadBin(`buildings${i}.bin`))),
         Promise.all(ringFiles.filter(i=> i < 3).map(i=> loadBin(`trees${i}.bin`))),
         Promise.all(['c', 'b', 'a'].map(k=> loadPhoto(`photo_${k}.webp`)))];
